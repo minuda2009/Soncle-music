@@ -1,4 +1,4 @@
-# Upstream watch · 2026-11-23
+# Upstream watch · 2026-11-30
 
 New releases and relevant changes in projects Soncle learns from. Nothing here is applied automatically.
 
@@ -15,55 +15,56 @@ _The library Soncle uses for every YouTube request. Most 'YouTube changed someth
 ## yt-dlp (yt-dlp/yt-dlp)
 _Early warning: yt-dlp usually reacts within hours when YouTube changes stream clients, client versions or PO token rules._
 
+- Release **2026.11.23**, 2026-11-23: https://github.com/yt-dlp/yt-dlp/releases/tag/2026.11.23
 
-Relevant commits (2 of 22):
-- [`7940e14`](https://github.com/yt-dlp/yt-dlp/commit/7940e14e3fdda9b6030053bc5800060e0e416ce1) [ie/youtube] Add `ios_producer` player client (#17866) _(client, player)_
-- [`f66c9c7`](https://github.com/yt-dlp/yt-dlp/commit/f66c9c725ee92c3fc1853ac301ebfb4f40e1bee8) [ie/youtube] Fix live adaptive formats with `dashy` extractor-arg (#18092) _(fix)_
+Relevant commits (3 of 8):
+- [`6859de8`](https://github.com/yt-dlp/yt-dlp/commit/6859de80b726cef78a96457429479631f3f62cb9) [ie/youtube] Temporarily remove `web` from default clients (#18131) _(client)_
+- [`f31e4c2`](https://github.com/yt-dlp/yt-dlp/commit/f31e4c27a1c98cf57ef8e41b080cc202422c049e) [ie/youtube] Make STS workaround effective for `web` client (#18129) _(client)_
+- [`fa9a871`](https://github.com/yt-dlp/yt-dlp/commit/fa9a87158bc6c1b8ec3e720fcb1c41e1ba62055d) [ie/youtube] Use `tv` as default `player_js_variant` (#18124) _(player)_
 
 ## metrolist (MetrolistGroup/Metrolist)
 _Releases and fix commits of the upstream Android app (file-level porting is handled by tools/upstream-sync.mjs)._
 
-- Release **v14.0.1**, 2026-11-19: https://github.com/MetrolistGroup/Metrolist/releases/tag/v14.0.1
 
-Relevant commits (117 of 878):
-- [`3403049`](https://github.com/MetrolistGroup/Metrolist/commit/3403049bd84a1865f323e073ee66d04d9f701537) fix(android): let sign-in finish when YouTube Music never reports a page load _(fix)_
-- [`39fa99b`](https://github.com/MetrolistGroup/Metrolist/commit/39fa99bffdd1a4745ba10af5e2d27851a5b8494e) fix(desktop): stop applying video frame snapshots on the decoder thread _(fix, desktop)_
-- [`460a316`](https://github.com/MetrolistGroup/Metrolist/commit/460a3168ac280061ec56f68913cd2d01e6447175) fix(canvas): fetch Spotify canvases from Spotify directly _(fix)_
-- [`83fa2ca`](https://github.com/MetrolistGroup/Metrolist/commit/83fa2ca2408e67e75e0349d9ca9b9e663f84329c) fix(backup): keep v13 artist edits when converting the library _(fix)_
-- [`685ccfd`](https://github.com/MetrolistGroup/Metrolist/commit/685ccfd59b219f3572679859eb98ac3ac7df607d) fix(import): keep ViMusic and SimpMusic playlists as local copies _(fix)_
-- [`4856c6b`](https://github.com/MetrolistGroup/Metrolist/commit/4856c6bba619e3f483318419dbb08e4a04c077f5) fix(album): open downloaded albums locally and cache descriptions _(fix)_
-- [`a6d60dc`](https://github.com/MetrolistGroup/Metrolist/commit/a6d60dca3cb9cbe04abbe5a90dc2dadf7a1b4282) fix(library): count an empty Episodes for later list as synced _(fix)_
-- [`5faf258`](https://github.com/MetrolistGroup/Metrolist/commit/5faf258b38d353359e4d8917899b864ec9c4f3bc) fix(locale): send US for unserved regions without a same-language region (#5257) _(fix)_
-- [`ce99dbd`](https://github.com/MetrolistGroup/Metrolist/commit/ce99dbd73d5305988653a3916683044a961b4d0c) fix(locale): send YouTube-accepted language tags (#5251) _(fix)_
-- [`d575282`](https://github.com/MetrolistGroup/Metrolist/commit/d5752825db9ece2269ef941114b12c19b78ec43b) fix(ios): play AAC instead of remuxed Opus before iOS 17 (#5249) _(fix)_
-- [`44a0034`](https://github.com/MetrolistGroup/Metrolist/commit/44a0034b98795c78b1675d1df5c509ebf3fbd9ae) fix(playlist): stop waiting for endless mix continuations (#5237) _(fix)_
-- [`dc7865f`](https://github.com/MetrolistGroup/Metrolist/commit/dc7865f74a934a10e0c2338821ea43261b20953b) fix(desktop): remux downloads instead of transcoding to AAC (#5236) _(fix, desktop)_
-- [`49803a4`](https://github.com/MetrolistGroup/Metrolist/commit/49803a4dc7afc086af5b951039d46e266519f4c1) fix(parser): keep greyed playlist rows playable (#5234) _(fix)_
-- [`e243175`](https://github.com/MetrolistGroup/Metrolist/commit/e243175940ffdde6731237ec27327a76b90e898e) fix(details): restore upload date and like count on song details (#5238) _(fix)_
-- [`f00d67b`](https://github.com/MetrolistGroup/Metrolist/commit/f00d67b9a37552f1d2ad7942b636616e34cb3f13) fix(library): queue library playlists with the play loader and report failures (#5235) _(fix)_
-- [`06a4d11`](https://github.com/MetrolistGroup/Metrolist/commit/06a4d119760bf52e796978173383e91953e60be2) fix(home): keep hidden sections hidden when YouTube rotates shelf params (#5230) _(fix)_
-- [`e40a04d`](https://github.com/MetrolistGroup/Metrolist/commit/e40a04d22e23b844ba58613e2aa7d113d8c58c36) fix(locale): map unserved system regions to a YouTube Music region (#5228) _(fix)_
-- [`db10fc9`](https://github.com/MetrolistGroup/Metrolist/commit/db10fc94ce28040221843b0780b6d972e20e5610) fix(android): preserve persisted queue during transient empty state (#5157) _(fix)_
-- [`52d0763`](https://github.com/MetrolistGroup/Metrolist/commit/52d0763becc07ea4f0230c94f70fd7e9ddde9850) fix(cast): send real track duration to DLNA renderers (#5229) _(fix)_
-- [`e15341e`](https://github.com/MetrolistGroup/Metrolist/commit/e15341e081454a7ef7db45efc00bf347409d9ba7) fix(desktop): support non-QWERTY shortcuts (#5078) _(fix, desktop)_
-- [`cebc487`](https://github.com/MetrolistGroup/Metrolist/commit/cebc487d1d626428ddb15f4b93934046bd422505) fix(desktop): stop macOS WebView and accessibility deadlock (#5227) _(fix, desktop)_
-- [`c9dd273`](https://github.com/MetrolistGroup/Metrolist/commit/c9dd27378d4d4ee0f06e246b1583db08f2f12e46) fix(desktop): start scrobble cleanup after Koin (#5154) _(fix, desktop)_
-- [`0d43806`](https://github.com/MetrolistGroup/Metrolist/commit/0d438064619298bd0356783690444d441a4aadd1) fix(android): rearm watchdog after offload fallback (#5155) _(fix)_
-- [`89e8eca`](https://github.com/MetrolistGroup/Metrolist/commit/89e8eca2ee3cacdb42b670af6befad48c964e915) fix(sheet): accept input while visible sheet settles (#5158) _(fix)_
-- [`2d686d4`](https://github.com/MetrolistGroup/Metrolist/commit/2d686d4ee8440e560dacaf0d0d34e4ff6c234ecb) perf(desktop): add process-tree profiler and cut UI and playback overhead _(playback, desktop)_
-- [`7e0146e`](https://github.com/MetrolistGroup/Metrolist/commit/7e0146e65b8e66dd13a54b3e75d8b0e1157af1cb) fix(android): preserve Unicode export filenames _(fix)_
-- [`0882dc1`](https://github.com/MetrolistGroup/Metrolist/commit/0882dc1c483d3c6a5e18898f82039991ccca86c3) fix(desktop): align dropped frame stats _(fix, desktop)_
-- [`fe1ab64`](https://github.com/MetrolistGroup/Metrolist/commit/fe1ab64058758a6d343eacd96286d717f5e2b45d) fix: zap the WebView profile under an absolute XDG_DATA_HOME _(fix)_
-- [`484f1d2`](https://github.com/MetrolistGroup/Metrolist/commit/484f1d292586046574dcda9cbdcf78a95b7d0b46) fix: declare the Homebrew cask macOS minimum and WebView cleanup _(fix)_
-- [`587695e`](https://github.com/MetrolistGroup/Metrolist/commit/587695eebf19a43cbdc6d7aa3bfa3c7b0779f207) fix(android): keep PiP ratios within system bounds _(fix)_
-- [`4a00434`](https://github.com/MetrolistGroup/Metrolist/commit/4a00434219db93119104a0013a0798d4647ab45f) fix(desktop): seek shortcuts using playback duration _(fix, playback, desktop)_
-- [`ac53670`](https://github.com/MetrolistGroup/Metrolist/commit/ac53670609274fdb5daf71122af822a20201b5ca) fix(cast): preserve whole volume percentages _(fix)_
-- [`c118db2`](https://github.com/MetrolistGroup/Metrolist/commit/c118db25606ffc454965baa37926100065e9c6f4) fix(desktop): preserve exports when likes fail to load _(fix, desktop)_
-- [`5f58b40`](https://github.com/MetrolistGroup/Metrolist/commit/5f58b40817399c59af3cd80aec3890e9ee22652b) fix(lyrics): align countdowns with word timing _(fix, lyrics)_
-- [`a19d8e9`](https://github.com/MetrolistGroup/Metrolist/commit/a19d8e95772b959e629e30fa3498332b041eb51d) fix(links): ignore party links without a room code _(fix)_
-- [`ad3dfed`](https://github.com/MetrolistGroup/Metrolist/commit/ad3dfed60de92e5c2a758162e2bcb928058fb966) fix(desktop): play episodes from quick search _(fix, desktop)_
-- [`cd27c46`](https://github.com/MetrolistGroup/Metrolist/commit/cd27c464b120124fb2cfcacbbdc7580a6529cbed) feat(android): pause playback when leaving the app on Android TV (#5209) _(playback)_
-- [`31373ec`](https://github.com/MetrolistGroup/Metrolist/commit/31373ecfd3b1ea5c1cfb9bcc69d1183d5cc0b34a) fix(playback): play saved files for non-video songs in video mode (#5207) _(fix, playback)_
-- [`07b14b8`](https://github.com/MetrolistGroup/Metrolist/commit/07b14b8570f64ea463db64ea5ad5193eebdffb3c) fix(widget): use a linear progress bar for widget playback progress _(fix, playback)_
-- [`b0c831b`](https://github.com/MetrolistGroup/Metrolist/commit/b0c831b35a345c9469dde3ac99ca479bb37647c3) fix(android): remove duplicate loading indicator on update screen (#5199) _(fix)_
-- …and 77 more: https://github.com/MetrolistGroup/Metrolist/compare/36bb564b4a148c6b415dc3c1c74faf790ae76bc6...3403049bd84a1865f323e073ee66d04d9f701537
+Relevant commits (81 of 234):
+- [`6078ded`](https://github.com/MetrolistGroup/Metrolist/commit/6078ded7eb86f135bd9bdef07704e3cee1795c9f) fix(about): update contributor grouping _(fix)_
+- [`8022eae`](https://github.com/MetrolistGroup/Metrolist/commit/8022eae007c0d073c8289ac65c95f35fa44e9848) perf(lyrics): pace desktop lyrics animations to the 16 ms position grid _(lyrics, desktop)_
+- [`647341a`](https://github.com/MetrolistGroup/Metrolist/commit/647341ac5144952750b0e6e4810423da732112ba) feat(androidAuto): add search song playback mode setting (#4853) _(playback)_
+- [`ed7c936`](https://github.com/MetrolistGroup/Metrolist/commit/ed7c9367b6cdb7e5259c247e4b2663a9f6c01461) feat(lyrics): option to show the active lyric above the artwork (#5464) _(lyrics)_
+- [`005acc3`](https://github.com/MetrolistGroup/Metrolist/commit/005acc3c7141df73f08ef006ea2411b2f1ac9ccb) feat(desktop): show synced lyrics in the miniplayer (#5386) _(lyrics, desktop)_
+- [`7b14e8b`](https://github.com/MetrolistGroup/Metrolist/commit/7b14e8b109a5753ef58a6b8c2dbc9b1fcde8b8fb) fix(ui): skip redundant swipe toast when removing playlist songs (#5478) _(fix)_
+- [`4d95baf`](https://github.com/MetrolistGroup/Metrolist/commit/4d95bafd9848f127018790a4ca0c7bdd4fd71a90) fix(cast): hold CPU and Wi-Fi wake locks during cast playback (#5466) _(fix, playback)_
+- [`54d848a`](https://github.com/MetrolistGroup/Metrolist/commit/54d848a327e8af4c372fa7147a0e7d61011b7ba6) fix(backup): isolate concurrent imports (#5372) _(fix)_
+- [`30bbfe3`](https://github.com/MetrolistGroup/Metrolist/commit/30bbfe3c60a764d2519ca6bd8332e6d04d553119) fix(desktop): register XDG portal D-Bus reflection metadata for Linux (#5459) _(fix, desktop)_
+- [`58095d5`](https://github.com/MetrolistGroup/Metrolist/commit/58095d51cf7efbccc242c816f677235eed5b91b9) fix(desktop): register Linux D-Bus and ShellFolder metadata for file picker (#5409) _(fix, desktop)_
+- [`2d700da`](https://github.com/MetrolistGroup/Metrolist/commit/2d700daf0958210fdf10bfd2a9fc485c9a49237c) fix(ui): add Start radio to the remaining song menus (#5414) _(fix)_
+- [`f05377f`](https://github.com/MetrolistGroup/Metrolist/commit/f05377f1d97ef76f70730b35352c8249f8a82acc) fix(desktop): sync playbackDuration before currentTrack changes (#5422) _(fix, playback, desktop)_
+- [`4f326a4`](https://github.com/MetrolistGroup/Metrolist/commit/4f326a4baabe8777443dd3e811ccd13b5dec71b6) fix(desktop): skip shared WebView2 cleanup when cancelling Windows login (#5423) _(fix, login, desktop)_
+- [`ed2078f`](https://github.com/MetrolistGroup/Metrolist/commit/ed2078f409dfba4db60523dc90be0f1b394fbbcb) fix(lyrics): skip AI translation without provider credentials (#5425) _(fix, lyrics)_
+- [`7076831`](https://github.com/MetrolistGroup/Metrolist/commit/7076831c4a48fe3e565d56cc86a4f3daff1bd079) fix(desktop): rethrow cancellation in font manager (#5428) _(fix, desktop)_
+- [`c2bef1b`](https://github.com/MetrolistGroup/Metrolist/commit/c2bef1b2e105d939cb1b295a84c1502f1559368f) fix(settings): match storage and devtools search terms to platforms (#5429) _(fix)_
+- [`19d7469`](https://github.com/MetrolistGroup/Metrolist/commit/19d7469754a3f076d385d159d05e001f9d1432d7) fix(youtube): rethrow cancellation in page-bound PO token polling (#5430) _(fix, po token)_
+- [`a401263`](https://github.com/MetrolistGroup/Metrolist/commit/a40126305b64e86e6b163e552c8f257328eb9588) fix(lyrics): accept LRCLIB candidates that only have a Lyricsfile (#5431) _(fix, lyrics)_
+- [`981c80a`](https://github.com/MetrolistGroup/Metrolist/commit/981c80ac611ca17f31baf37e3e3d0d2b8eb5dc1c) feat(lyrics): add setting to always show background vocals (#5435) _(lyrics)_
+- [`b1b7dba`](https://github.com/MetrolistGroup/Metrolist/commit/b1b7dba9b4be6a132aa71868575a616ff12956b7) fix(android): sync YouTube history when loading statistics (#5437) _(fix)_
+- [`28e013e`](https://github.com/MetrolistGroup/Metrolist/commit/28e013e70954683af3b0f6f57b2a34f2b85c5357) fix(ios): keep the prepared track during crossfade (#5440) _(fix, crossfade)_
+- [`d7b0eef`](https://github.com/MetrolistGroup/Metrolist/commit/d7b0eefa5533677f367743ea9f6e75d9fcad11f6) fix(playback): stop attributing unclassified errors to playback _(fix, playback)_
+- [`2c0d94a`](https://github.com/MetrolistGroup/Metrolist/commit/2c0d94a381d57ccc3b6920d31ac3284d72cc918c) feat(lyrics): support LRCLIB word-synced Lyricsfile (#5412) _(lyrics)_
+- [`bd41703`](https://github.com/MetrolistGroup/Metrolist/commit/bd417038ca1fe35e268b3decbf09ceb689197f4e) fix(desktop): index animated artwork cache in settings search (#5363) _(fix, desktop)_
+- [`f5725e5`](https://github.com/MetrolistGroup/Metrolist/commit/f5725e5ff28126df8e820a3a0c96eef7de40d57a) fix(lyrics): hoist AI connection test state above settings LazyColumn (#5379) _(fix, lyrics)_
+- [`4a3e98a`](https://github.com/MetrolistGroup/Metrolist/commit/4a3e98a78083b9f47ba9ded74c491582643571d2) fix(desktop): register org.freedesktop.dbus.interfaces.Properties proxy for Linux native image (#5368) _(fix, desktop)_
+- [`6fa4e82`](https://github.com/MetrolistGroup/Metrolist/commit/6fa4e8211a6c3ab5339e7f020683f6988ae71f77) fix(artwork): restore retained covers in offline app (#5393) _(fix)_
+- [`7a40f7e`](https://github.com/MetrolistGroup/Metrolist/commit/7a40f7e987f5e31d9b90ae495e0f457eccfc701a) fix(android): check raw TAKE_AUDIO_FOCUS app op mode (#5382) _(fix)_
+- [`fc27b78`](https://github.com/MetrolistGroup/Metrolist/commit/fc27b782c283979d19e8f76877c0ed43e81c3ddf) fix(lyrics): wrap manual lyrics sources in a Column (#5357) _(fix, lyrics)_
+- [`788fb64`](https://github.com/MetrolistGroup/Metrolist/commit/788fb64ba1aef8a20c421af3c23ac5cc963d25ca) fix(listen-together): keep guests in sync and suggestions reliable (#5380) _(fix)_
+- [`299737f`](https://github.com/MetrolistGroup/Metrolist/commit/299737f2247c9fd96a5b3f995c7c7544a27351cf) fix(build): require Java 25.0.5.1 for CVE-2026-114938 (#5371) _(fix)_
+- [`b5b3c4b`](https://github.com/MetrolistGroup/Metrolist/commit/b5b3c4ba24721aaeeab318b842422b7bea281aee) fix(desktop): stop WebView2 error dialog for hidden WebViews _(fix, desktop)_
+- [`646a856`](https://github.com/MetrolistGroup/Metrolist/commit/646a856d320994c8477b32db72d9cffd51a8ae9b) fix(home): detect signed-out YouTube Music responses (#5362) _(fix)_
+- [`cc20f4e`](https://github.com/MetrolistGroup/Metrolist/commit/cc20f4e085d39f00ea51628340f4b16b3424efb0) feat(ios): add recognition intents and shared Shazam client (#5325) _(client)_
+- [`36378cc`](https://github.com/MetrolistGroup/Metrolist/commit/36378cc96dc1e83190e6bceeef0d148fc95ebe14) fix(desktop): refresh Linux Discord callback registration (#5352) _(fix, desktop)_
+- [`482f796`](https://github.com/MetrolistGroup/Metrolist/commit/482f796480be8591962457f3cd450470d60fb1f4) fix(canvas): retry Spotify Canvas lookup without album match (#5353) _(fix)_
+- [`4018eb7`](https://github.com/MetrolistGroup/Metrolist/commit/4018eb762e40212b87ebb663d99ce4bb5c17162a) fix(db): load single Room relations as lists to avoid iOS crash (#5346) _(fix, crash)_
+- [`d9fecc2`](https://github.com/MetrolistGroup/Metrolist/commit/d9fecc2557554b45aa52e560f881a29357ce431c) fix(android): keep the queue and position when the paused notification is dismissed (#5347) _(fix)_
+- [`eefee1c`](https://github.com/MetrolistGroup/Metrolist/commit/eefee1ca8325040b883e250dde10608a958bc750) fix(lyrics): allow disabling YouTube captions (#5343) _(fix, lyrics)_
+- [`9b0d17f`](https://github.com/MetrolistGroup/Metrolist/commit/9b0d17fe51fdbea0cf8ef5ff7dc2d27ad94e95d8) fix(search): clear recent searches immediately (#5344) _(fix)_
+- …and 41 more: https://github.com/MetrolistGroup/Metrolist/compare/3403049bd84a1865f323e073ee66d04d9f701537...6078ded7eb86f135bd9bdef07704e3cee1795c9f
