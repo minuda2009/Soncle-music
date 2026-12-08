@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased: Soncle Preview for Windows — local files load in the player
+
+- **Local files play in the Windows app.** The player said "no supported source" for local files:
+  the app's file server sent pieces without their length, and answered a plain request for a file
+  over 8 MB with a piece instead of the whole file. It now sends the length (as the stream proxy
+  does) and the whole file for plain requests up to 64 MB.
+
 ## Unreleased: Soncle Preview for Windows — local files play
 
 - **Local files play.** The Windows app looked every song up on YouTube before playing it, local
