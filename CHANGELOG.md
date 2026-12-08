@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased: VC Broadcast — play a playlist as a radio-style show
+
+- **Play as VC broadcast** (right-click a local playlist). Songs are arranged with Flow's tempo, key
+  and energy analysis so each crossfade lands well; the first and last song stay where you put them.
+  The rest is re-arranged as more songs are measured, just like Flow radio.
+- **Jingles** from a local playlist named "…Jingles…" play every 3–7 songs, at the handover that
+  needs a bridge most, picking the jingle whose energy fits the songs around it and never the same
+  one twice in a row. A jingle with "Intro" in its title opens the show.
+- **Ambience bed**: files in a local playlist named "…Ambience…", "…Fireplace…" or "…Bed…" loop quietly
+  under everything (mixed before the limiter, so it still follows volume and never clips) and dip
+  while a jingle plays.
+- **Import Chosic CSV…** (same menu): use the CSV from Chosic's playlist analyzer for BPM, key and
+  energy instead of waiting for Soncle's own analysis. Soncle reads the file you export; it doesn't
+  scrape Chosic.
+
 ## Unreleased: Soncle Preview for Windows runs the full Soncle UI (C# shell + WebView2)
 - Soncle Preview for Windows: the mini player works (a small always-on-top window, as in 1.0.0),
   and "Keep running in the tray" works: closing the window keeps music playing, and the tray icon
