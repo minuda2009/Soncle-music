@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased: Soncle Preview for Windows — local files play from memory
+
+- **Local files and jingles play on Windows.** The Windows app's player wouldn't load local files
+  from the app's own file server (it can read them, but the audio element refuses that answer), so
+  local songs, VC Broadcast jingles and the ambience bed now play from an in-memory copy instead.
+  The log also records each local file served and the player's reason whenever it refuses a song.
+
 ## Unreleased: Soncle Preview for Windows — local files load in the player
 
 - **Local files play in the Windows app.** The player said "no supported source" for local files:

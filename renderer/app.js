@@ -2245,6 +2245,9 @@ async function playAt(i, { startAt = 0, autoplay = true, viaSkip = false } = {})
 }
 // The Android app supplies its own source (a MediaSource fed in chunks); desktop uses the mstream: proxy.
 const srcFor = (t, bust) => (api.srcFor ? api.srcFor(t, bust) : 'mstream://' + t.id + (bust ? '?r=' + Date.now() : ''));
+// Windows preview: its player won't load local files from the host's URL, but fetch() can read them,
+// so local files play from an in-memory copy (blob URL). Everywhere else this is srcFor.
+const playSrc = async (t, bust) => (isLocal(t) && api.localBlobSrc ? api.localBlobSrc(t) : srcFor(t, bust));
 async function loadTrack(t, tok, { startAt = 0, autoplay = true } = {}) {
   t._retried = false;
   t._started = false;
@@ -2260,7 +2263,7 @@ async function loadTrack(t, tok, { startAt = 0, autoplay = true } = {}) {
     // pause pressed while the stream was being looked up (seconds on a phone): load, but don't start
     const auto = autoplay && !P.holdStart;
     try {
-      await engine.load(t, { src: srcFor(t), lufs: lufsFor(t, info), startAt, autoplay: auto });
+      await engine.load(t, { src: await playSrc(t), lufs: lufsFor(t, info), startAt, autoplay: auto });
     } catch (e) {
       // the Windows preview can fall back from its native stream proxy to the in-page path
       api.playerError?.(t, e);
@@ -2349,7 +2352,7 @@ async function crossfadeInto(i, dur, { auto = false, style = 'fade' } = {}) {
       if (!(rem > 0.3) || engine.paused) throw new Error('too late');
       dur = Math.min(dur, rem / (S().tempo || 1));
     }
-    await engine.crossfadeTo(t, { src: srcFor(t), lufs: lufsFor(t, info), duration: dur, style });
+    await engine.crossfadeTo(t, { src: await playSrc(t), lufs: lufsFor(t, info), duration: dur, style });
   } catch (e) {
     if (tok !== P.loadToken) return;
     // user paused while the next song was buffering → load it paused; otherwise just play it
@@ -2421,7 +2424,7 @@ async function gaplessInto(i) {
   try { info = await api.prefetch(t.id); } catch { return giveUp(); }
   if (tok !== P.loadToken || P.current !== cur) return false;
   try {
-    await engine.gaplessTo(t, { src: srcFor(t), lufs: lufsFor(t, info) });
+    await engine.gaplessTo(t, { src: await playSrc(t), lufs: lufsFor(t, info) });
   } catch { return giveUp(); }
   if (tok !== P.loadToken) return false;
   ++P.loadToken;
@@ -2810,9 +2813,9 @@ function armStallWatch(waited = 0) {
 }
 function reloadAt(t, pos) {
   const tok = P.loadToken;
-  api.prefetch(t.id).catch(() => null).then((info) => {
+  api.prefetch(t.id).catch(() => null).then(async (info) => {
     if (tok !== P.loadToken || P.current !== t) return;
-    return engine.load(t, { src: srcFor(t, true), lufs: lufsFor(t, info), startAt: pos });
+    return engine.load(t, { src: await playSrc(t, true), lufs: lufsFor(t, info), startAt: pos });
   }).catch((e) => { if (tok === P.loadToken && navigator.onLine) handlePlayError(t, e, tok); else waitForNetwork(t); });
 }
 function waitForNetwork(t) {
@@ -2856,9 +2859,9 @@ engine.addEventListener('error', (ev) => {
     // Stream URLs can expire mid-song; reload at the same position once.
     t._retried = true;
     const pos = engine.currentTime;
-    api.prefetch(t.id).catch(() => null).then((info) => {
+    api.prefetch(t.id).catch(() => null).then(async (info) => {
       if (tok !== P.loadToken) return;
-      return engine.load(t, { src: srcFor(t, true), lufs: lufsFor(t, info), startAt: pos });
+      return engine.load(t, { src: await playSrc(t, true), lufs: lufsFor(t, info), startAt: pos });
     }).catch((e) => { if (tok === P.loadToken) handlePlayError(t, e, tok); });
     return;
   }
@@ -4464,7 +4467,8 @@ function vcOnTrack(t) {
   if (!A) return;
   if (!VC.bed && A.ambience.length && engine.ctx) {
     VC.bed = createBed(engine.ctx, (n) => engine.connectExtra(n), { level: S().vcBedLevel ?? 0.12 });
-    VC.bed.setSources(A.ambience.map((x) => srcFor(x)));
+    const bed = VC.bed;
+    Promise.all(A.ambience.map((x) => playSrc(x))).then((urls) => { if (VC.bed === bed) { bed.setSources(urls); if (!engine.paused) bed.play(); } }).catch((e) => console.warn('vc: ambience', e.message));
     clearInterval(VC.tick);
     VC.tick = setInterval(() => { if (!VC.bed) return; const play = !engine.paused; if (play !== VC.bed.playing) (play ? VC.bed.play() : VC.bed.pause()); }, 700);
   }
