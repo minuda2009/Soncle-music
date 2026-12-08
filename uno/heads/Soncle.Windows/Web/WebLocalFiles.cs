@@ -19,6 +19,7 @@ internal sealed class WebLocalFiles
 {
     private const string Prefix = "/_soncle/local/";
     private const long MaxChunk = 8L << 20;   // a range answer is capped at 8 MB; the player asks again
+    private const long MaxWhole = 64L << 20;  // a request without a range gets the whole file up to this size (WAV jingles are 10-20 MB)
 
     private readonly LocalLibrary _lib;
     private readonly Window _window;
@@ -157,8 +158,11 @@ internal sealed class WebLocalFiles
             partial = true;
         }
         if (start >= size) return env.CreateWebResourceResponse(null, 416, "Range Not Satisfiable", $"Content-Range: bytes */{size}\n{WebShell.Cors}");
-        end = Math.Min(Math.Min(end, size - 1), start + MaxChunk - 1);
-        if (!partial && end < size - 1) partial = true;   // a big file comes in pieces too
+        // a range request is answered in pieces; a plain request gets the whole file (a 206 to a request
+        // without a range is rejected by the media player), unless it is very large
+        end = Math.Min(end, size - 1);
+        if (partial || size > MaxWhole) end = Math.Min(end, start + MaxChunk - 1);
+        if (!partial && end < size - 1) partial = true;
 
         var buf = new byte[end - start + 1];
         await using (var fs = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1 << 16, useAsync: true))
@@ -172,7 +176,8 @@ internal sealed class WebLocalFiles
                 read += n;
             }
         }
-        var headers = $"Content-Type: {mime}\nAccept-Ranges: bytes\nCache-Control: no-cache\n{WebShell.Cors}";
+        // Content-Length as the stream proxy sends it (WebStreams.cs): without it the media player can't size the answer
+        var headers = $"Content-Type: {mime}\nContent-Length: {buf.Length}\nAccept-Ranges: bytes\nCache-Control: no-cache\n{WebShell.Cors}";
         if (partial) headers += $"\nContent-Range: bytes {start}-{end}/{size}";
         return env.CreateWebResourceResponse(new MemoryStream(buf, writable: false).AsRandomAccessStream(),
             partial ? 206 : 200, partial ? "Partial Content" : "OK", headers);
