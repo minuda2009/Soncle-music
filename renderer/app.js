@@ -3,6 +3,7 @@ import { icon, setIcon, hasIcon } from './icons.js';
 import { Engine, EQ_BANDS, EQ_PRESETS, PRESET_PREAMP } from './engine.js';
 import { classifyOutput, androidOutputLabel, DEVICE_INFO } from './devices.js';
 import { planFlow, transition, featLabel, contextFor, flowCoverage, analysisOrder, afterFailure, pickNext } from './flow/flow.js';
+import { planShow, parseChosicCsv, matchChosic, createBed } from './vc/broadcast.js';
 import { parseLrc } from './lrc.js';
 import { hexToHsl, themeVars, dominantHue } from './palette.js';
 import { sample as sampleAudio, SR as SAMPLE_RATE } from './flow/sampler.js';
@@ -654,6 +655,8 @@ function itemMenu(e, it) {
     items.push({ icon: 'link', label: 'Copy link', fn: () => copy(shareUrl(it)) });
   }
   if (it.type === 'local') {
+    items.push({ icon: 'radio', label: 'Play as VC broadcast', fn: () => startBroadcast(it) });
+    items.push({ icon: 'audioFile', label: 'Import Chosic CSV…', fn: () => importChosic(it) });
     items.push({ icon: 'download', label: 'Download', fn: async () => downloadTracks(await tracksFor(it)) });
     items.push({ icon: 'edit', label: 'Rename', fn: () => renamePlaylist(it.id) });
     items.push({ icon: 'delete', label: 'Delete playlist', danger: true, fn: () => deletePlaylist(it.id) });
@@ -2284,6 +2287,7 @@ function afterStart(t) {
 }
 function onTrackChanged(t) {
   P.lvlAvg = null; P.quietMs = 0;
+  vcOnTrack(t);
   updateNowPlayingUI(true);
   renderQueue();
   markPlayingRows();
@@ -3524,6 +3528,7 @@ async function pumpAnalysis() {
 }
 let flowReplanTimer = null;
 function onFlowLearned(id) {
+  if (id && VC.active) { clearTimeout(VC.replanT); VC.replanT = setTimeout(vcReplan, 1500); }
   if (id && P.flow && (P.flow.pool.some((t) => t.id === id) || P.current?.id === id)) { clearTimeout(flowReplanTimer); flowReplanTimer = setTimeout(replanFlow, 1200); }
   if (id && P.current?.id === id && P.streamInfo) setStreamInfo(P.current, P.streamInfo.info);
   if (!$('#queuePanel').hidden || (P.npTab === 'queue' && !$('#nowPlaying').hidden)) { clearTimeout(onFlowLearned.t); onFlowLearned.t = setTimeout(renderQueue, 400); }
@@ -4358,3 +4363,71 @@ async function init() {
 }
 window.__soncle = { engine, P, OUT, importResults, playList, loadLocal, startFlowRadio, featOf, onDuck, startFocus, endFocus, DB: () => DB, S: () => DB.settings, sim: (label) => { const prev = OUT.info; OUT.info = classifyOutput(label, []); OUT.key = OUT.info.model; updateDeviceButton(); onDeviceChanged(prev, true); } };
 init();
+
+// ================= VC Broadcast (renderer/vc/broadcast.js) =================
+// A local playlist played as a Vibes of Ceylon show: Flow-arranged songs, jingles every few songs from
+// the local playlist named "…Jingles…", and an ambience bed from the one named "…Ambience/Fireplace/Bed…".
+const VC = { active: null, bed: null, chosic: new Map(), replanT: null, tick: null };
+const vcFeat = (id) => VC.chosic.get(id) || featRanked(id);
+const vcList = (re) => DB.playlists.find((p) => re.test(p.name))?.tracks || [];
+async function startBroadcast(it) {
+  const songs = (await tracksFor(it)).filter((t) => t?.id);
+  if (songs.length < 2) return toast('A broadcast needs at least two songs');
+  const jingles = vcList(/jingle/i), ambience = vcList(/ambien|fireplace|bed/i);
+  await loadFeats([...songs, ...jingles].map((t) => t.id));
+  const plan = planShow(songs, vcFeat, jingles, { minGap: S().vcMinGap ?? 3, maxGap: S().vcMaxGap ?? 7 });
+  P.queue = plan.map((p) => ({ ...withQid(p.track), vcJingle: p.jingle }));
+  P.flow = null; P.original = null; P.shuffle = false; P.radioSeed = null;
+  P.source = 'VC broadcast • ' + it.title;
+  P.sourceKey = srcKey(it) || 'vc';
+  VC.active = { songs, jingles, queue: P.queue, ambience };
+  updateNpFrom();
+  playAt(0);
+  updateModeButtons();
+  ensureFeatures([...songs, ...jingles], { front: true });
+  const n = plan.filter((p) => p.jingle).length;
+  toast(`VC broadcast: ${songs.length} songs, ${n} jingle${n === 1 ? '' : 's'}${jingles.length ? '' : ' (make a local playlist named "VC Jingles" to add them)'}${ambience.length ? ', ambience on' : ''}`);
+}
+// re-arrange what hasn't played yet once more songs are measured (same rule as Flow radio)
+function vcReplan() {
+  const A = VC.active;
+  if (!A || P.queue !== A.queue) return;
+  const nearEnd = engine.xfading || P.xfPending || (engine.duration && engine.duration - engine.currentTime < 35);
+  const keep = Math.min(P.queue.length, P.idx + (nearEnd ? 2 : 1));
+  const fixed = P.queue.slice(0, keep);
+  const played = new Set(fixed.map((t) => t.id));
+  const rest = A.songs.filter((t) => !played.has(t.id));
+  if (rest.length < 2) return;
+  let anchor = null, since = 0;
+  for (let i = fixed.length - 1; i >= 0; i--) { if (fixed[i].vcJingle) break; if (!anchor) anchor = fixed[i]; else since++; }
+  if (!anchor) anchor = rest.shift();   // the last fixed item is a jingle: the next song leads
+  else if (!rest.length) return;
+  const plan = planShow([anchor, ...rest], vcFeat, A.jingles, { minGap: S().vcMinGap ?? 3, maxGap: S().vcMaxGap ?? 7, noOpener: true, since }).slice(fixed.includes(anchor) ? 1 : 0);
+  P.queue.splice(keep, P.queue.length - keep, ...plan.map((p) => ({ ...withQid(p.track), vcJingle: p.jingle })));
+  queueChanged();
+}
+function vcOnTrack(t) {
+  const A = VC.active;
+  if (A && P.queue !== A.queue) { VC.active = null; if (VC.bed) { VC.bed.stop(); VC.bed = null; } clearInterval(VC.tick); return; }
+  if (!A) return;
+  if (!VC.bed && A.ambience.length && engine.ctx) {
+    VC.bed = createBed(engine.ctx, (n) => engine.connectExtra(n), { level: S().vcBedLevel ?? 0.12 });
+    VC.bed.setSources(A.ambience.map((x) => srcFor(x)));
+    clearInterval(VC.tick);
+    VC.tick = setInterval(() => { if (!VC.bed) return; const play = !engine.paused; if (play !== VC.bed.playing) (play ? VC.bed.play() : VC.bed.pause()); }, 700);
+  }
+  VC.bed?.jingle(!!t?.vcJingle);
+}
+// Chosic's playlist analyzer exports a CSV of its analysis; read it with a file picker (no scraping)
+function importChosic(it) {
+  const inp = h('input', { type: 'file', accept: '.csv,text/csv' });
+  inp.onchange = async () => {
+    const f = inp.files?.[0];
+    if (!f) return;
+    const rows = parseChosicCsv(await f.text());
+    const m = matchChosic(rows, await tracksFor(it));
+    for (const [id, v] of m) VC.chosic.set(id, v);
+    toast(rows.length ? `Chosic data: matched ${m.size} of ${rows.length} songs` : "That file doesn't look like a Chosic export");
+  };
+  inp.click();
+}
