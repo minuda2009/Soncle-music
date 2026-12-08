@@ -2879,5 +2879,340 @@
     false
    ]
   }
+ },
+ "curated": {
+  "songs": [
+   {
+    "id": "c0",
+    "title": "Seethala 0",
+    "duration": 180,
+    "artists": [
+     {
+      "name": "V0"
+     }
+    ],
+    "year": 1978
+   },
+   {
+    "id": "c1",
+    "title": "Seethala 1",
+    "duration": 217,
+    "artists": [
+     {
+      "name": "V1"
+     }
+    ],
+    "year": 1979
+   },
+   {
+    "id": "c2",
+    "title": "Naththal Carol 2",
+    "duration": 254,
+    "artists": [
+     {
+      "name": "V2"
+     }
+    ],
+    "year": 1980
+   },
+   {
+    "id": "c3",
+    "title": "Seethala 3",
+    "duration": 201,
+    "artists": [
+     {
+      "name": "V3"
+     }
+    ],
+    "year": 1981
+   },
+   {
+    "id": "c4",
+    "title": "Seethala 4",
+    "duration": 238,
+    "artists": [
+     {
+      "name": "V4"
+     }
+    ],
+    "year": 1982
+   },
+   {
+    "id": "c5",
+    "title": "Seethala 5",
+    "duration": 185,
+    "artists": [
+     {
+      "name": "V5"
+     }
+    ],
+    "year": 1983
+   },
+   {
+    "id": "c6",
+    "title": "Seethala 6",
+    "duration": 222,
+    "artists": [
+     {
+      "name": "V0"
+     }
+    ],
+    "year": 1984
+   },
+   {
+    "id": "c7",
+    "title": "Naththal Carol 7",
+    "duration": 259,
+    "artists": [
+     {
+      "name": "V1"
+     }
+    ],
+    "year": 1985
+   },
+   {
+    "id": "c8",
+    "title": "Seethala 8",
+    "duration": 206,
+    "artists": [
+     {
+      "name": "V2"
+     }
+    ],
+    "year": 2020
+   },
+   {
+    "id": "c9",
+    "title": "Seethala 9",
+    "duration": 243,
+    "artists": [
+     {
+      "name": "V3"
+     }
+    ],
+    "year": 2021
+   },
+   {
+    "id": "c10",
+    "title": "Seethala 10",
+    "duration": 190,
+    "artists": [
+     {
+      "name": "V4"
+     }
+    ],
+    "year": 2022
+   },
+   {
+    "id": "c11",
+    "title": "Seethala 11",
+    "duration": 227,
+    "artists": [
+     {
+      "name": "V5"
+     }
+    ],
+    "year": 2023
+   },
+   {
+    "id": "c12",
+    "title": "Naththal Carol 12",
+    "duration": 264,
+    "artists": [
+     {
+      "name": "V0"
+     }
+    ],
+    "year": 2024
+   },
+   {
+    "id": "c13",
+    "title": "Seethala 13",
+    "duration": 211,
+    "artists": [
+     {
+      "name": "V1"
+     }
+    ],
+    "year": 2025
+   },
+   {
+    "id": "c14",
+    "title": "Seethala 14",
+    "duration": 248,
+    "artists": [
+     {
+      "name": "V2"
+     }
+    ],
+    "year": 2026
+   },
+   {
+    "id": "c15",
+    "title": "Seethala 15",
+    "duration": 195,
+    "artists": [
+     {
+      "name": "V3"
+     }
+    ],
+    "year": 2027
+   }
+  ],
+  "feat": {
+   "c0": {
+    "bpm": 66,
+    "bpmConf": 0.8,
+    "camelot": "1B",
+    "keyConf": 0.7,
+    "energy": 0
+   },
+   "c1": {
+    "bpm": 77,
+    "bpmConf": 0.8,
+    "camelot": "6A",
+    "keyConf": 0.7,
+    "energy": 0.7
+   },
+   "c2": {
+    "bpm": 88,
+    "bpmConf": 0.8,
+    "camelot": "11B",
+    "keyConf": 0.7,
+    "energy": 0.4
+   },
+   "c3": {
+    "bpm": 69,
+    "bpmConf": 0.8,
+    "camelot": "4A",
+    "keyConf": 0.7,
+    "energy": 0.1
+   },
+   "c4": {
+    "bpm": 80,
+    "bpmConf": 0.8,
+    "camelot": "9B",
+    "keyConf": 0.7,
+    "energy": 0.8
+   },
+   "c5": {
+    "bpm": 91,
+    "bpmConf": 0.8,
+    "camelot": "2A",
+    "keyConf": 0.7,
+    "energy": 0.5
+   },
+   "c6": {
+    "bpm": 72,
+    "bpmConf": 0.8,
+    "camelot": "7B",
+    "keyConf": 0.7,
+    "energy": 0.2
+   },
+   "c7": {
+    "bpm": 83,
+    "bpmConf": 0.8,
+    "camelot": "12A",
+    "keyConf": 0.7,
+    "energy": 0.9
+   },
+   "c8": {
+    "bpm": 94,
+    "bpmConf": 0.8,
+    "camelot": "5B",
+    "keyConf": 0.7,
+    "energy": 0.6
+   },
+   "c9": {
+    "bpm": 75,
+    "bpmConf": 0.8,
+    "camelot": "10A",
+    "keyConf": 0.7,
+    "energy": 0.3
+   },
+   "c10": {
+    "bpm": 86,
+    "bpmConf": 0.8,
+    "camelot": "3B",
+    "keyConf": 0.7,
+    "energy": 0
+   },
+   "c11": {
+    "bpm": 67,
+    "bpmConf": 0.8,
+    "camelot": "8A",
+    "keyConf": 0.7,
+    "energy": 0.7
+   },
+   "c12": {
+    "bpm": 78,
+    "bpmConf": 0.8,
+    "camelot": "1B",
+    "keyConf": 0.7,
+    "energy": 0.4
+   },
+   "c13": {
+    "bpm": 89,
+    "bpmConf": 0.8,
+    "camelot": "6A",
+    "keyConf": 0.7,
+    "energy": 0.1
+   },
+   "c14": {
+    "bpm": 70,
+    "bpmConf": 0.8,
+    "camelot": "11B",
+    "keyConf": 0.7,
+    "energy": 0.8
+   },
+   "c15": {
+    "bpm": 81,
+    "bpmConf": 0.8,
+    "camelot": "4A",
+    "keyConf": 0.7,
+    "energy": 0.5
+   }
+  },
+  "theme": {
+   "re": "carol",
+   "at": 0.5,
+   "spread": 0.12
+  },
+  "planned": [
+   "c0",
+   "c3",
+   "c6",
+   "c1",
+   "c4",
+   "c9",
+   "c12",
+   "c2",
+   "c5",
+   "c7",
+   "c14",
+   "c11",
+   "c8",
+   "c13",
+   "c10",
+   "c15"
+  ],
+  "refined": [
+   "c0",
+   "c3",
+   "c6",
+   "c1",
+   "c9",
+   "c12",
+   "c2",
+   "c5",
+   "c7",
+   "c4",
+   "c14",
+   "c11",
+   "c8",
+   "c13",
+   "c10",
+   "c15"
+  ]
  }
 }

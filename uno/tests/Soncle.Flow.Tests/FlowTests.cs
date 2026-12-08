@@ -90,6 +90,31 @@ public class FlowTests
         }
     }
 
+    // Curated sets (VC Broadcast): planFlow's arc/themes/era/live options and refineSet must match the JS.
+    [Fact]
+    public void CuratedSetMatchesTheJs()
+    {
+        var c = Fixture().GetProperty("curated");
+        var songs = c.GetProperty("songs").EnumerateArray().Select(Track).ToList();
+        var feats = c.GetProperty("feat").EnumerateObject().ToDictionary(p => p.Name, p => Feature(p.Value));
+        FlowFeatures? Feat(string id) => feats.TryGetValue(id, out var f) ? f : null;
+        var th = c.GetProperty("theme");
+        var re = new System.Text.RegularExpressions.Regex(th.GetProperty("re").GetString()!, System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+        var opts = new FlowOptions
+        {
+            Arc = x => 0.36 + 0.26 * Math.Exp(-((x - 0.62) * (x - 0.62)) / 0.06) - 0.08 * x,
+            Themes = new[] { new FlowTheme(t => re.IsMatch(t.Title), th.GetProperty("at").GetDouble(), th.GetProperty("spread").GetDouble()) },
+            EraOf = t => t.Year,
+            AvoidLive = true,
+        };
+        var byId = songs.ToDictionary(t => t.Id);
+        var planned = new List<FlowTrack> { songs[0] };
+        planned.AddRange(FlowMath.PlanFlow(songs[0], songs.Skip(1).Take(songs.Count - 2).ToList(), Feat, opts).Select(x => byId[x.TrackId]));
+        planned.Add(songs[^1]);
+        Assert.Equal(c.GetProperty("planned").EnumerateArray().Select(x => x.GetString()!).ToList(), planned.Select(t => t.Id).ToList());
+        Assert.Equal(c.GetProperty("refined").EnumerateArray().Select(x => x.GetString()!).ToList(), FlowMath.RefineSet(planned, Feat, opts).Select(t => t.Id).ToList());
+    }
+
     [Fact]
     public void AnalysisFindsTempoAndKeyOfTheSyntheticGroove()
     {
@@ -217,7 +242,8 @@ public class FlowTests
         e.TryGetProperty("title", out var t) ? t.GetString()! : "",
         e.TryGetProperty("duration", out var d) ? d.GetDouble() : 0,
         e.TryGetProperty("album", out var al) && al.ValueKind == JsonValueKind.Object ? al.GetProperty("name").GetString() : null,
-        e.TryGetProperty("artists", out var ar) && ar.GetArrayLength() > 0 ? ar[0].GetProperty("name").GetString() : null);
+        e.TryGetProperty("artists", out var ar) && ar.GetArrayLength() > 0 ? ar[0].GetProperty("name").GetString() : null,
+        e.TryGetProperty("year", out var y) ? y.GetInt32() : 0);
 
     private static FlowFeatures Feature(JsonElement e)
     {
