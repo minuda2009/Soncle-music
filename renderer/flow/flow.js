@@ -85,6 +85,10 @@ export function contextFor(date = new Date()) {
  *   ctx         contextFor() — time-of-day energy target
  *   taste       { artist(name)→0..1 affinity, liked(id)→bool, recent(id)→0..1 how recently played, skips(id)→count }
  *   holdUnmeasured  rank songs without features behind every measured one (partial-data radios)
+ *   arc         pos(0..1) → target energy, for a planned set (replaces the time-of-day pull)
+ *   themes      [{ match(track) → bool, at: 0..1, spread, pull }] keep a theme around a point of the set
+ *   eraOf       track → release year (or 0): avoid blending recordings decades apart
+ *   avoidLive   push live takes (applause, spoken intros) to the end
  */
 export function planFlow(seed, pool, feat, o = {}) {
   const band = o.band ?? 0.12;
@@ -92,6 +96,7 @@ export function planFlow(seed, pool, feat, o = {}) {
   const seedF = feat(seed.id);
   const rel = new Map(pool.map((t, i) => [t.id, 1 - i / Math.max(1, pool.length)]));   // relevance from YouTube's order
   const left = pool.filter((t) => t.id !== seed.id);
+  const total = left.length;
   const out = [];
   let prev = seed, prevF = seedF;
   const recentArtists = [];
@@ -104,8 +109,26 @@ export function planFlow(seed, pool, feat, o = {}) {
     let s = tr.score * (0.45 + 0.4 * tr.sure) + (rel.get(c.id) ?? 0.5) * (0.35 - 0.2 * tr.sure);
     // keep the tempo in a comfortable band around the seed so the radio doesn't drift away
     if (seedF?.bpm && cf?.bpm) { const tc = tempoCompat(seedF.bpm, cf.bpm); if (tc != null && tc < 0.6) s -= (0.6 - tc) * band * 2.5; }
+    // a planned shape for a whole set (curated playlists): energy follows an arc instead of the clock
+    if (o.arc) {
+      const e = energyOf(c, cf), pos = total > 1 ? step / (total - 1) : 0;
+      s -= Math.abs(e.e - o.arc(pos)) * 0.45 * e.c;
+    }
+    // themes that should sit together at a point in the set (e.g. the carols in the middle)
+    if (o.themes) for (const th of o.themes) {
+      if (!th.match(c)) continue;
+      const pos = total > 1 ? step / (total - 1) : 0, d = Math.abs(pos - th.at) - (th.spread ?? 0.1);
+      s -= d > 0 ? d * (th.pull ?? 1.6) : -0.05;
+    }
+    // recordings from very different eras sound like a channel change when blended
+    if (o.eraOf) {
+      const ya = o.eraOf(p), yb = o.eraOf(c);
+      if (ya && yb) s -= Math.min(0.12, Math.max(0, Math.abs(ya - yb) - 8) * 0.006);
+    }
+    // live takes (applause, spoken intros) ruin a crossfade: leave them for the end
+    if (o.avoidLive && /\blive\b|\(live|concert/i.test(c.title || '')) s -= 0.15;
     // time of day: drift gently toward the energy that fits now (stronger further into the radio)
-    if (ctx) {
+    if (ctx && !o.arc) {
       const e = energyOf(c, cf);
       const pull = Math.min(1, 0.4 + step / 10) * e.c;
       s -= Math.abs(e.e - ctx.energy) * 0.3 * pull;
@@ -199,4 +222,62 @@ export function pickNext(from, rest, feat, o = {}) {
 export function featLabel(f) {
   if (!f) return '';
   return [f.bpm ? Math.round(f.bpm) + ' BPM' : '', f.camelot && (f.keyConf ?? 1) >= 0.15 ? f.camelot : ''].filter(Boolean).join(' · ');
+}
+
+/**
+ * Whole-set polish for curated playlists. planFlow is greedy (each step takes the best next song), so
+ * the songs it passes over pile up at the end. This scores the entire order at once (every seam, the
+ * energy arc, themes, artist runs, eras, live takes) and swaps songs while that total improves.
+ * `order[0]` and `order[order.length - 1]` stay put. Same options as planFlow (arc, themes, eraOf, avoidLive).
+ */
+export function refineSet(order, feat, o = {}) {
+  const n = order.length;
+  if (n < 4) return order.slice();
+  const F = order.map((t) => feat(t.id)), E = order.map((t, i) => energyOf(t, F[i]));
+  const artist = order.map((t) => (t.artists?.[0]?.name || '').toLowerCase());
+  const live = order.map((t) => (o.avoidLive && /\blive\b|\(live|concert/i.test(t.title || '') ? 1 : 0));
+  const theme = order.map((t) => (o.themes || []).map((th) => (th.match(t) ? 1 : 0)));
+  const year = order.map((t) => (o.eraOf ? o.eraOf(t) || 0 : 0));
+  const seam = new Map();
+  const seamCost = (a, b) => {
+    const k = a * n + b;
+    if (!seam.has(k)) { const tr = transition(order[a], F[a], order[b], F[b]); seam.set(k, (1 - tr.score) * (0.4 + 0.6 * tr.sure)); }
+    return seam.get(k);
+  };
+  const posCost = (i, x) => {   // song i at position x (0..1)
+    let c = 0;
+    if (o.arc) c += Math.abs(E[i].e - o.arc(x)) * 1.4 * E[i].c;
+    (o.themes || []).forEach((th, j) => { if (theme[i][j]) { const d = Math.abs(x - th.at) - (th.spread ?? 0.1); if (d > 0) c += d * (th.pull ?? 1.6); } });
+    if (live[i]) c += 0.4 * (1 - x);
+    return c;
+  };
+  const cost = (p) => {
+    let c = 0;
+    for (let k = 0; k < n; k++) {
+      c += posCost(p[k], k / (n - 1));
+      if (k) {
+        c += seamCost(p[k - 1], p[k]);
+        if (artist[p[k]] && artist[p[k]] === artist[p[k - 1]]) c += 0.35;
+        if (k > 1 && artist[p[k]] && artist[p[k]] === artist[p[k - 2]]) c += 0.1;
+        if (year[p[k]] && year[p[k - 1]]) c += Math.min(0.25, Math.max(0, Math.abs(year[p[k]] - year[p[k - 1]]) - 8) * 0.012);
+      }
+    }
+    return c;
+  };
+  let p = order.map((_, i) => i), best = cost(p);
+  for (let pass = 0, improved = true; improved && pass < 30; pass++) {
+    improved = false;
+    for (let a = 1; a < n - 1; a++) for (let b = a + 1; b < n - 1; b++) {
+      [p[a], p[b]] = [p[b], p[a]];
+      const c = cost(p);
+      if (c < best - 1e-9) { best = c; improved = true; } else [p[a], p[b]] = [p[b], p[a]];
+    }
+    // 2-opt: reversing a run fixes a ramp that goes the wrong way, which single swaps can't
+    for (let a = 1; a < n - 2; a++) for (let b = a + 2; b < n - 1; b++) {
+      const q = [...p.slice(0, a), ...p.slice(a, b + 1).reverse(), ...p.slice(b + 1)];
+      const c = cost(q);
+      if (c < best - 1e-9) { best = c; p = q; improved = true; }
+    }
+  }
+  return p.map((i) => order[i]);
 }

@@ -7,7 +7,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { keyCompat, tempoCompat, transition, planFlow, contextFor, flowCoverage, analysisOrder, afterFailure, pickNext } from '../../renderer/flow/flow.js';
+import { keyCompat, tempoCompat, transition, planFlow, refineSet, contextFor, flowCoverage, analysisOrder, afterFailure, pickNext } from '../../renderer/flow/flow.js';
 import { analyze, camelotOf } from '../../renderer/flow/analyze.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -173,5 +173,20 @@ for (let i = 0; i < 10; i++) wholePool.featHold['s' + (40 + i)] = featFor(i);
   wholePool.scenario = { seed: seed.id, expectedMeasured: measured, expectedKnown: known, expectedPartial: partial };
 }
 
-fs.writeFileSync(path.join(out, 'flow.json'), JSON.stringify({ keyCompat: keyTable, tempoCompat: tempoTable, planFlow: cases, transition: trans, wholePool }, null, 1) + '\n');
+// ---- curated sets (VC Broadcast): arc, themes, eras, live takes, then the whole-set polish ----
+// The arc is the "soft" shape from renderer/vc/broadcast.js; the C# test uses the same formula.
+const curated = (() => {
+  const arc = (x) => 0.36 + 0.26 * Math.exp(-((x - 0.62) ** 2) / 0.06) - 0.08 * x;
+  const songs = Array.from({ length: 16 }, (_, i) => ({
+    id: 'c' + i, title: i % 5 === 2 ? 'Naththal Carol ' + i : i === 7 ? 'Seetha Yame (Live)' : 'Seethala ' + i,
+    duration: 180 + (i * 37) % 90, artists: [{ name: 'V' + (i % 6) }], year: i < 8 ? 1978 + i : 2012 + i,
+  }));
+  const F = Object.fromEntries(songs.map((t, i) => [t.id, { bpm: 66 + (i * 11) % 30, bpmConf: 0.8, camelot: ((i * 5) % 12 + 1) + (i % 2 ? 'A' : 'B'), keyConf: 0.7, energy: ((i * 7) % 10) / 10 }]));
+  const feat = (id) => F[id] || null;
+  const opts = { lookahead: true, arc, themes: [{ match: (t) => /carol/i.test(t.title), at: 0.5, spread: 0.12 }], eraOf: (t) => t.year || 0, avoidLive: true };
+  const planned = [songs[0], ...planFlow(songs[0], songs.slice(1, -1), feat, opts).map((p) => p.track), songs[songs.length - 1]];
+  return { songs, feat: F, theme: { re: 'carol', at: 0.5, spread: 0.12 }, planned: planned.map((t) => t.id), refined: refineSet(planned, feat, opts).map((t) => t.id) };
+})();
+
+fs.writeFileSync(path.join(out, 'flow.json'), JSON.stringify({ keyCompat: keyTable, tempoCompat: tempoTable, planFlow: cases, transition: trans, wholePool, curated }, null, 1) + '\n');
 console.log('wrote fixtures/flow');

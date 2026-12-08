@@ -757,5 +757,7 @@ export class Engine extends EventTarget {
     g.linearRampToValueAtTime(Math.max(0.02, Math.min(1, level)), t + seconds);
   }
   setVolumeLevel(v) { this.opts.volume = v; this.opts.muted = false; this.applyVolume(); }
+  /** Mix an extra source (VC Broadcast's ambience bed) in at the master: volume, ducking and the limiter still follow. */
+  connectExtra(node) { if (!this.master) return false; node.connect(this.master); return true; }
   restoreMaster() { this.applyVolume(); }
 }
