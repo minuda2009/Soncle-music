@@ -367,6 +367,8 @@ const api = {
   },
   // Windows preview: the host's stream proxy failed for this song. Note why in the host's log,
   // then play through the in-page path (as the phone's web build does) from now on.
+  // Windows preview: the player refused a song (local files have no fallback); note why in the host's log
+  playerError: DESKTOP ? (t, err) => hostPost({ type: 'log', text: `player refused ${t?.id}: ${err?.name || 'Error'}: ${err?.message || err} src=${t?.id && /^lc_/.test(t.id) ? 'local' : 'stream'}` }) : undefined,
   srcFallback: DESKTOP ? async (t, err) => {
     if (desktopStreamsOff || desktopFallbackIds.has(t.id)) return null;
     desktopFallbackIds.add(t.id);

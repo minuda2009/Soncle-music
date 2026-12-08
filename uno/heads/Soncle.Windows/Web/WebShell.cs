@@ -596,6 +596,7 @@ internal sealed partial class WebShell : IDisposable
         try
         {
             e.Response = await local.ServeAsync(env, uri, range);
+            Log($"local-serve {uri.AbsolutePath} range={range ?? "-"} -> {e.Response?.StatusCode} {e.Response?.ReasonPhrase}");
         }
         catch (Exception ex)
         {
