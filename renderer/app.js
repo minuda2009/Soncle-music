@@ -4230,9 +4230,17 @@ function wireDrop() {
     if (!hasFiles(e)) return;
     e.preventDefault();
     depth = 0; overlay.hidden = true;
-    const paths = [...e.dataTransfer.files].map((f) => api.pathForFile(f)).filter(Boolean);
-    if (!paths.length) return;
-    try { playLocalFiles(await api.localOpen(paths), { queue: e.shiftKey && P.queue.length > 0 }); } catch (er) { toast(shortErr(er.message)); }
+    const files = [...e.dataTransfer.files];
+    try {
+      let tracks;
+      if (api.localOpenFiles) tracks = await api.localOpenFiles(files);   // Windows app: the host reads the paths
+      else {
+        const paths = files.map((f) => api.pathForFile(f)).filter(Boolean);
+        if (!paths.length) return;
+        tracks = await api.localOpen(paths);
+      }
+      playLocalFiles(tracks, { queue: e.shiftKey && P.queue.length > 0 });
+    } catch (er) { toast(shortErr(er.message)); }
   });
 }
 

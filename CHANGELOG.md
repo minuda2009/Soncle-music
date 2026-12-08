@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased: Soncle Preview for Windows — local files show up, drag and drop works
+
+- **Local files show up after adding a folder.** The scan found the files, but the Windows app
+  answered with a count where the page expected the list, so Local files stayed empty.
+- **Dropping audio files (or a folder of them) on the window plays them.** WebView2 doesn't tell
+  the page where a dropped file lives, so drops did nothing; the files now go to the C# host
+  (WebView2's `postMessageWithAdditionalObjects`), which reads their paths and opens them.
+
 ## Unreleased: VC Broadcast — play a playlist as a radio-style show
 
 - **Play as VC broadcast** (right-click a local playlist). Songs are arranged with Flow's tempo, key

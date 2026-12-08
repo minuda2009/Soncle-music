@@ -6,6 +6,7 @@ using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Soncle.Services;
 using Soncle.YouTube;
 using System.Text.RegularExpressions;
 using Microsoft.UI;
@@ -804,6 +805,17 @@ internal sealed partial class WebShell : IDisposable
                 case "call":
                     _ = CallAsync(sender, m.Clone());
                     break;
+                case "dropFiles":
+                {
+                    // files dropped on the page arrive as WebView2 additional objects with their real paths
+                    var dropId = m.TryGetProperty("id", out var di) && di.TryGetInt64(out var dn) ? dn : 0;
+                    var paths = new List<string>();
+                    if (e.AdditionalObjects is { } objs)
+                        foreach (var o in objs)
+                            if (o is CoreWebView2File f && !string.IsNullOrEmpty(f.Path)) paths.Add(f.Path);
+                    _ = DropAsync(sender, dropId, paths);
+                    break;
+                }
                 case "tray":
                     SetTray(m.TryGetProperty("enabled", out var te) && te.ValueKind == JsonValueKind.True);
                     break;
@@ -958,6 +970,31 @@ internal sealed partial class WebShell : IDisposable
         if (File.Exists(flow)) result["flow"] = File.ReadAllText(flow);
         Log("carry-over found the desktop library");
         return result;
+    }
+
+    /// <summary>Open dropped files (folders: every audio file inside) and answer the page's dropFiles call.</summary>
+    private async Task DropAsync(CoreWebView2 core, long id, List<string> paths)
+    {
+        try
+        {
+            var files = new List<string>();
+            foreach (var p in paths)
+            {
+                if (Directory.Exists(p))
+                {
+                    try { files.AddRange(Directory.EnumerateFiles(p, "*", SearchOption.AllDirectories).Where(LocalLibrary.IsAudioFile).OrderBy(x => x, StringComparer.OrdinalIgnoreCase)); }
+                    catch (Exception ex) { Log($"drop-folder-skipped {ex.GetType().Name}"); }
+                }
+                else if (LocalLibrary.IsAudioFile(p)) files.Add(p);
+            }
+            JsonNode data = _local is null || files.Count == 0 ? new JsonArray() : await _local.OpenAsync(files);
+            Reply(core, new JsonObject { ["type"] = "result", ["id"] = id, ["ok"] = true, ["data"] = data });
+        }
+        catch (Exception ex)
+        {
+            Log($"drop-failed {ex.GetType().Name}: {Redact(ex.Message)}");
+            Reply(core, new JsonObject { ["type"] = "result", ["id"] = id, ["ok"] = false, ["error"] = ex.Message });
+        }
     }
 
     private static void Reply(CoreWebView2 core, JsonObject msg)
