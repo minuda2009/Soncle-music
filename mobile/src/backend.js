@@ -501,6 +501,21 @@ if (DESKTOP) {
     localReveal: (id) => Soncle.localReveal({ id }),
     onLocalProgress: (fn) => { Soncle.addListener('localProgress', fn); },
   });
+  // Local files never go to YouTube: the desktop app answered these itself for lc_ ids (src/main.mjs).
+  const isLocalId = (id) => /^lc_[0-9a-f]{16}$/.test(String(id || ''));
+  const yt = { prefetch: api.prefetch, upNext: api.upNext, related: api.related, rate: api.rate, songInfo: api.songInfo };
+  Object.assign(api, {
+    prefetch: async (id) => {
+      if (!isLocalId(id)) return yt.prefetch(id);
+      const t = (await Soncle.localTracks().catch(() => [])).find((x) => x.id === id);
+      if (!t) throw new Error('File not found — it may have been moved or deleted.');
+      return { client: 'LOCAL', lufs: t.loudnessDb != null ? -18 + t.loudnessDb : null, offline: true };
+    },
+    upNext: (id, pl) => (isLocalId(id) ? Promise.resolve([]) : yt.upNext(id, pl)),
+    related: (id) => (isLocalId(id) ? Promise.resolve({ sections: [] }) : yt.related(id)),
+    rate: (id, like) => (isLocalId(id) ? Promise.resolve(false) : yt.rate(id, like)),
+    songInfo: (id) => (isLocalId(id) ? Promise.resolve(null) : yt.songInfo(id)),
+  });
   const phoneSrcFor = api.srcFor;
   api.srcFor = (t, bust) => (/^lc_[0-9a-f]{16}$/.test(t?.id || '') ? `https://host.soncle.local/_soncle/local/${t.id}${bust ? '?r=' + Date.now() : ''}` : phoneSrcFor(t, bust));
   for (const k of ['audioOutput', 'onAudioOutput', 'bluetoothPermission', 'requestBluetoothPermission']) delete api[k];

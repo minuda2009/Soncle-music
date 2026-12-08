@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased: Soncle Preview for Windows — local files play
+
+- **Local files play.** The Windows app looked every song up on YouTube before playing it, local
+  files included, so they failed with "This video is unavailable". Local files now skip YouTube
+  (song lookup, radio, related, likes, song info), as in the desktop app.
+
 ## Unreleased: Soncle Preview for Windows — local files show up, drag and drop works
 
 - **Local files show up after adding a folder.** The scan found the files, but the Windows app
