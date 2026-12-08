@@ -1,0 +1,163 @@
+// Soncle · by minuda2009 (https://github.com/minuda2009) · GPL-3.0-or-later
+// VC Broadcast: plays a playlist as a radio-style show for the Vibes of Ceylon channel.
+//  - songs arranged with Flow (tempo / key / energy), first and last song kept where they are
+//  - jingles slotted every few songs, at the seam that needs a bridge most, best-fitting jingle
+//  - an ambience bed (fireplace, soft music) under everything, dipped while a jingle plays
+//  - song features can come from a Chosic "export to CSV" file instead of local analysis
+// Pure planning functions are exported for tests; `createBed` needs Web Audio.
+import { planFlow, transition, parseCamelot } from '../flow/flow.js';
+
+const norm = (s) => String(s || '').toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '').replace(/\(.*?\)|\[.*?\]/g, ' ').replace(/[^a-z0-9඀-෿]+/g, ' ').trim();
+const isOpener = (t) => /\b(intro|opener|open)\b/i.test(t.title || '');
+
+/**
+ * Arrange the songs and slot the jingles in.
+ * @param songs   tracks in the user's order (first and last stay put)
+ * @param feat    id → { bpm, camelot, energy } | null
+ * @param jingles jingle tracks; one whose title says "intro" opens the show
+ * @param o       { minGap = 3, maxGap = 7, arrange = true, noOpener, since = songs already played since the last jingle }
+ * @returns [{ track, jingle: bool }]
+ */
+export function planShow(songs, feat, jingles = [], o = {}) {
+  const minGap = Math.max(1, o.minGap ?? 3), maxGap = Math.max(minGap, o.maxGap ?? 7);
+  songs = songs.filter((t) => t?.id);
+  let order = songs;
+  if (o.arrange !== false && songs.length > 3) {
+    const first = songs[0], last = songs[songs.length - 1];
+    order = [first, ...planFlow(first, songs.slice(1, -1), feat, { lookahead: true }).map((x) => x.track), last];
+  }
+  const out = [];
+  const opener = o.noOpener ? null : jingles.find(isOpener);
+  const pool = jingles.filter((j) => j.id);
+  const usedCount = new Map();
+  let lastJingle = null;
+  if (opener) { out.push({ track: opener, jingle: true }); usedCount.set(opener.id, 1); lastJingle = opener; }
+  if (!pool.length || order.length < 2) return [...out, ...order.map((track) => ({ track, jingle: false }))];
+
+  // seams: k = between order[k] and order[k+1]
+  const seamCost = (k) => {
+    const a = order[k], b = order[k + 1];
+    const tr = transition(a, feat(a.id), b, feat(b.id));
+    return tr.score * (0.5 + 0.5 * tr.sure);     // low = rough handover = a jingle helps most here
+  };
+  const slots = new Set();
+  let since = o.since || 0;    // songs already played since the last jingle, before order[0]
+  for (let k = 0; k < order.length - 1;) {
+    const lo = k + Math.max(0, minGap - since - 1), hi = Math.min(order.length - 2, k + Math.max(0, maxGap - since - 1));
+    if (lo > order.length - 2) break;
+    let best = lo, bc = 1e9;
+    for (let s = lo; s <= hi; s++) {
+      const c = seamCost(s) + (s - lo) * 0.015;     // ties go to the earlier seam
+      if (c < bc) { bc = c; best = s; }
+    }
+    slots.add(best);
+    k = best + 1; since = 0;
+  }
+  const energyAt = (k) => {
+    const es = [order[k], order[k + 1]].map((t) => feat(t.id)?.energy).filter((e) => e != null);
+    return es.length ? es.reduce((a, b) => a + b, 0) / es.length : 0.5;
+  };
+  order.forEach((track, k) => {
+    out.push({ track, jingle: false });
+    if (!slots.has(k)) return;
+    const e = energyAt(k);
+    let pick = null, ps = 1e9;
+    for (const j of pool) {
+      const je = feat(j.id)?.energy ?? (isOpener(j) ? 0.4 : 0.6);
+      const s = Math.abs(je - e) + (j.id === lastJingle?.id ? 0.5 : 0) + (usedCount.get(j.id) || 0) * 0.08 + (isOpener(j) ? 0.1 : 0);
+      if (s < ps) { ps = s; pick = j; }
+    }
+    out.push({ track: pick, jingle: true });
+    usedCount.set(pick.id, (usedCount.get(pick.id) || 0) + 1);
+    lastJingle = pick;
+  });
+  return out;
+}
+
+// ---- Chosic CSV ----
+const KEYS = { c: 0, 'c#': 1, db: 1, d: 2, 'd#': 3, eb: 3, e: 4, f: 5, 'f#': 6, gb: 6, g: 7, 'g#': 8, ab: 8, a: 9, 'a#': 10, bb: 10, b: 11 };
+const CAM_MAJ = [8, 3, 10, 5, 12, 7, 2, 9, 4, 11, 6, 1], CAM_MIN = [5, 12, 7, 2, 9, 4, 11, 6, 1, 8, 3, 10];
+function splitCsv(text) {
+  const rows = []; let row = [], cell = '', q = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (q) { if (c === '"' && text[i + 1] === '"') { cell += '"'; i++; } else if (c === '"') q = false; else cell += c; }
+    else if (c === '"') q = true;
+    else if (c === ',' || c === ';' || c === '\t') { row.push(cell); cell = ''; }
+    else if (c === '\n' || c === '\r') { if (c === '\r' && text[i + 1] === '\n') i++; row.push(cell); rows.push(row); row = []; cell = ''; }
+    else cell += c;
+  }
+  if (cell || row.length) { row.push(cell); rows.push(row); }
+  return rows.filter((r) => r.some((x) => x.trim()));
+}
+function toCamelot(key, mode) {
+  const s = String(key || '').trim();
+  if (parseCamelot(s.toUpperCase())) return s.toUpperCase();
+  const m = /^([A-Ga-g])\s*([#♯b♭]?)\s*(m|min|minor|maj|major)?$/i.exec(s.replace(/\s+/g, ' '));
+  if (!m) return null;
+  const t = KEYS[m[1].toLowerCase() + (m[2] === '♯' ? '#' : m[2] === '♭' ? 'b' : m[2].toLowerCase())];
+  if (t == null) return null;
+  const minor = m[3] ? /^m(in|inor)?$/i.test(m[3]) : /minor|^0$/i.test(String(mode || ''));
+  return minor ? CAM_MIN[t] + 'A' : CAM_MAJ[t] + 'B';
+}
+/** Parse a Chosic playlist-analyzer CSV export → [{ title, artist, bpm, camelot, energy }] (columns found by name). */
+export function parseChosicCsv(text) {
+  const rows = splitCsv(String(text || '').replace(/^﻿/, ''));
+  if (rows.length < 2) return [];
+  const head = rows[0].map((h) => h.trim().toLowerCase());
+  const col = (...names) => head.findIndex((h) => names.some((n) => h === n || h.includes(n)));
+  const ci = { title: col('song', 'title', 'track name', 'track'), artist: col('artist'), bpm: col('bpm', 'tempo'), cam: col('camelot'), key: col('key'), mode: col('mode'), energy: col('energy') };
+  if (ci.title < 0) return [];
+  return rows.slice(1).map((r) => {
+    const num = (i) => (i >= 0 ? parseFloat(String(r[i]).replace('%', '')) : NaN);
+    let energy = num(ci.energy);
+    if (energy > 1) energy /= 100;
+    const bpm = num(ci.bpm);
+    return {
+      title: (r[ci.title] || '').trim(), artist: ci.artist >= 0 ? (r[ci.artist] || '').trim() : '',
+      bpm: bpm > 0 ? bpm : null, camelot: toCamelot(ci.cam >= 0 ? r[ci.cam] : r[ci.key], ci.mode >= 0 ? r[ci.mode] : ''),
+      energy: Number.isFinite(energy) ? energy : null,
+    };
+  }).filter((x) => x.title);
+}
+/** Match Chosic rows to tracks by title (and artist when both have one) → Map(id → features). */
+export function matchChosic(rows, tracks) {
+  const out = new Map();
+  for (const t of tracks) {
+    const tt = norm(t.title), ta = norm(t.artists?.[0]?.name);
+    const hit = rows.find((r) => norm(r.title) === tt && (!ta || !r.artist || norm(r.artist).includes(ta) || ta.includes(norm(r.artist))))
+      || rows.find((r) => norm(r.title) && (tt.includes(norm(r.title)) || norm(r.title).includes(tt)));
+    if (hit && (hit.bpm || hit.camelot || hit.energy != null)) out.set(t.id, { bpm: hit.bpm, bpmConf: hit.bpm ? 0.9 : 0, camelot: hit.camelot, energy: hit.energy, src: 'chosic' });
+  }
+  return out;
+}
+
+/**
+ * Ambience bed: looping files mixed in after the songs' processing and before the limiter
+ * (the limiter stays last). `connect(node)` is the engine's master input.
+ */
+export function createBed(ctx, connect, { level = 0.12, jingleDip = 0.45 } = {}) {
+  const gain = ctx.createGain(); gain.gain.value = 0;
+  connect(gain);
+  const els = [];
+  let on = false, dip = 1;
+  const target = () => (on ? level * dip : 0);
+  const ramp = (s = 1.5) => { const g = gain.gain, t = ctx.currentTime; g.cancelScheduledValues(t); g.setValueAtTime(g.value, t); g.linearRampToValueAtTime(target(), t + s); };
+  return {
+    setSources(urls) {
+      for (const e of els.splice(0)) { e.pause(); e.src = ''; }
+      for (const u of urls) {
+        const el = new Audio(); el.loop = true; el.crossOrigin = 'anonymous'; el.src = u; el.preload = 'auto';
+        const src = ctx.createMediaElementSource(el), g = ctx.createGain(); g.gain.value = 1 / Math.sqrt(Math.max(1, urls.length));
+        src.connect(g).connect(gain);
+        els.push(el);
+      }
+    },
+    play() { on = true; for (const e of els) e.play().catch(() => {}); ramp(2); },
+    pause() { on = false; ramp(0.6); setTimeout(() => { if (!on) for (const e of els) e.pause(); }, 700); },
+    jingle(isJingle) { dip = isJingle ? jingleDip : 1; ramp(isJingle ? 1.2 : 3); },
+    setLevel(v) { level = v; ramp(0.5); },
+    stop() { on = false; ramp(0.8); setTimeout(() => { for (const e of els.splice(0)) { e.pause(); e.src = ''; } gain.disconnect(); }, 900); },
+    get playing() { return on; },
+  };
+}
