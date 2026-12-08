@@ -4411,19 +4411,33 @@ async function startBroadcast(it) {
   const songs = (await tracksFor(it)).filter((t) => t?.id);
   if (songs.length < 2) return toast('A broadcast needs at least two songs');
   const jingles = vcList(/jingle/i), ambience = vcList(/ambien|fireplace|bed/i);
+  const arrange = await vcAskArrange(songs.length);
+  if (arrange == null) return;
   await loadFeats([...songs, ...jingles].map((t) => t.id));
-  const plan = planShow(songs, vcFeat, jingles, { minGap: S().vcMinGap ?? 3, maxGap: S().vcMaxGap ?? 7 });
+  const plan = planShow(songs, vcFeat, jingles, { minGap: S().vcMinGap ?? 3, maxGap: S().vcMaxGap ?? 7, arrange });
   P.queue = plan.map((p) => ({ ...withQid(p.track), vcJingle: p.jingle }));
   P.flow = null; P.original = null; P.shuffle = false; P.radioSeed = null;
   P.source = 'VC broadcast • ' + it.title;
   P.sourceKey = srcKey(it) || 'vc';
-  VC.active = { songs, jingles, queue: P.queue, ambience };
+  VC.active = { songs, jingles, queue: P.queue, ambience, arrange };
   updateNpFrom();
   playAt(0);
   updateModeButtons();
   ensureFeatures([...songs, ...jingles], { front: true });
   const n = plan.filter((p) => p.jingle).length;
   toast(`VC broadcast: ${songs.length} songs, ${n} jingle${n === 1 ? '' : 's'}${jingles.length ? '' : ' (make a local playlist named "VC Jingles" to add them)'}${ambience.length ? ', ambience on' : ''}`);
+}
+// Ask once per start: arrange for the best flow, or keep the playlist's own order (jingles go in either way)
+function vcAskArrange(n) {
+  return new Promise((resolve) => {
+    const done = (v) => { closeModal(); resolve(v); };
+    modal(h('div', { class: 'dialog' }, h('h3', null, 'Play as VC broadcast'),
+      h('p', null, `Re-arrange the ${n} songs for the best flow? Soncle orders them by tempo, key and energy (gentle start, warm peak, calm finish) and keeps your first and last song in place. Jingles are added either way.`),
+      h('div', { class: 'd-actions' },
+        h('button', { class: 'text-btn', onclick: () => done(null) }, 'Cancel'),
+        h('button', { class: 'text-btn', onclick: () => done(false) }, 'Keep my order'),
+        h('button', { class: 'text-btn', onclick: () => done(true) }, 'Re-arrange'))));
+  });
 }
 // re-arrange what hasn't played yet once more songs are measured (same rule as Flow radio)
 function vcReplan() {
@@ -4439,7 +4453,7 @@ function vcReplan() {
   for (let i = fixed.length - 1; i >= 0; i--) { if (fixed[i].vcJingle) break; if (!anchor) anchor = fixed[i]; else since++; }
   if (!anchor) anchor = rest.shift();   // the last fixed item is a jingle: the next song leads
   else if (!rest.length) return;
-  const plan = planShow([anchor, ...rest], vcFeat, A.jingles, { minGap: S().vcMinGap ?? 3, maxGap: S().vcMaxGap ?? 7, noOpener: true, since }).slice(fixed.includes(anchor) ? 1 : 0);
+  const plan = planShow([anchor, ...rest], vcFeat, A.jingles, { minGap: S().vcMinGap ?? 3, maxGap: S().vcMaxGap ?? 7, noOpener: true, since, arrange: A.arrange }).slice(fixed.includes(anchor) ? 1 : 0);
   P.queue.splice(keep, P.queue.length - keep, ...plan.map((p) => ({ ...withQid(p.track), vcJingle: p.jingle })));
   queueChanged();
 }

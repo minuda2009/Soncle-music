@@ -5,6 +5,8 @@
 - **Local files play.** The Windows app looked every song up on YouTube before playing it, local
   files included, so they failed with "This video is unavailable". Local files now skip YouTube
   (song lookup, radio, related, likes, song info), as in the desktop app.
+- **Play as VC broadcast asks first:** re-arrange the songs for the best flow, or keep your own
+  order (jingles and the ambience bed come either way).
 
 ## Unreleased: Soncle Preview for Windows — local files show up, drag and drop works
 
