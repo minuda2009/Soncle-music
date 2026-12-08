@@ -5,17 +5,32 @@
 //  - an ambience bed (fireplace, soft music) under everything, dipped while a jingle plays
 //  - song features can come from a Chosic "export to CSV" file instead of local analysis
 // Pure planning functions are exported for tests; `createBed` needs Web Audio.
-import { planFlow, transition, parseCamelot } from '../flow/flow.js';
+import { planFlow, refineSet, transition, parseCamelot } from '../flow/flow.js';
 
 const norm = (s) => String(s || '').toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '').replace(/\(.*?\)|\[.*?\]/g, ' ').replace(/[^a-z0-9඀-෿]+/g, ' ').trim();
 const isOpener = (t) => /\b(intro|opener|open)\b/i.test(t.title || '');
+
+// Curation rules for a soothing themed set (the sinhala-playlist-curation playbook):
+// one energy shape for the whole set, the theme's core songs gathered at the emotional peak,
+// eras kept together, live takes away from crossfades.
+export const ARCS = {
+  soft: (x) => 0.36 + 0.26 * Math.exp(-((x - 0.62) ** 2) / 0.06) - 0.08 * x,   // gentle open → warm peak ~60–65 % → settle
+  descent: (x) => 0.55 - 0.3 * x,                                                // sleep / late night: only ever winds down
+  plateau: () => 0.42,                                                           // study / work: a narrow steady band
+};
+export const CHRISTMAS = /naththal|nattal|christmas|xmas|carol|bethlehem|mariyani|santa|noel|නත්තල්|බෙත්ලෙහෙම්|නමෝ මරියනී/i;
+export function curation(o = {}) {
+  const arc = typeof o.arc === 'function' ? o.arc : ARCS[o.arc ?? 'soft'];
+  const themes = (o.themes ?? [{ re: CHRISTMAS, at: 0.5, spread: 0.12 }]).map((t) => ({ match: (x) => t.re.test(`${x.title || ''} ${x.album?.name || ''}`), at: t.at, spread: t.spread, pull: t.pull }));
+  return { arc, themes, eraOf: (t) => t.year || 0, avoidLive: true };
+}
 
 /**
  * Arrange the songs and slot the jingles in.
  * @param songs   tracks in the user's order (first and last stay put)
  * @param feat    id → { bpm, camelot, energy } | null
  * @param jingles jingle tracks; one whose title says "intro" opens the show
- * @param o       { minGap = 3, maxGap = 7, arrange = true, noOpener, since = songs already played since the last jingle }
+ * @param o       { minGap = 3, maxGap = 7, arrange = true, curate = true, arc = 'soft'|'descent'|'plateau'|fn, themes, noOpener, since = songs already played since the last jingle }
  * @returns [{ track, jingle: bool }]
  */
 export function planShow(songs, feat, jingles = [], o = {}) {
@@ -24,7 +39,9 @@ export function planShow(songs, feat, jingles = [], o = {}) {
   let order = songs;
   if (o.arrange !== false && songs.length > 3) {
     const first = songs[0], last = songs[songs.length - 1];
-    order = [first, ...planFlow(first, songs.slice(1, -1), feat, { lookahead: true }).map((x) => x.track), last];
+    const cur = o.curate === false ? {} : curation(o);
+    order = [first, ...planFlow(first, songs.slice(1, -1), feat, { lookahead: true, ...cur }).map((x) => x.track), last];
+    if (o.curate !== false) order = refineSet(order, feat, cur);
   }
   const out = [];
   const opener = o.noOpener ? null : jingles.find(isOpener);

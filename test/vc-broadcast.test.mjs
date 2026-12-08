@@ -1,7 +1,7 @@
 // Soncle · by minuda2009 (https://github.com/minuda2009) · GPL-3.0-or-later
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { planShow, parseChosicCsv, matchChosic } from '../renderer/vc/broadcast.js';
+import { planShow, parseChosicCsv, matchChosic, ARCS } from '../renderer/vc/broadcast.js';
 
 const song = (i, title = 'Song ' + i, artist = 'A' + (i % 5)) => ({ id: 's' + i, title, artists: [{ name: artist }] });
 const songs = Array.from({ length: 33 }, (_, i) => song(i));
@@ -57,4 +57,19 @@ test('Chosic CSV: columns by name, keys to Camelot, energy as 0..1', () => {
   assert.equal(m.size, 1);
   assert.equal(m.get('s1').bpm, 78);
   assert.deepEqual(parseChosicCsv('not,a,chosic\nfile'), []);
+});
+
+test('curation: carols gather in the middle, energy follows the soft arc', () => {
+  const titles = Array.from({ length: 30 }, (_, i) => (i % 6 === 3 ? 'Naththal Carol ' + i : 'Seethala ' + i));
+  const list = titles.map((t, i) => song(100 + i, t, 'V' + (i % 9)));
+  const f = (id) => { const i = Number(id.slice(1)) - 100; return { bpm: 80, bpmConf: 0.8, camelot: '8A', energy: ((i * 7) % 10) / 10 }; };
+  const order = planShow(list, f, []).map((p) => p.track);
+  const pos = order.map((t, i) => [t, i / (order.length - 1)]).filter(([t]) => /Carol/.test(t.title)).map(([, x]) => x);
+  const mean = pos.reduce((a, b) => a + b, 0) / pos.length;
+  assert.ok(mean > 0.35 && mean < 0.65, 'carols centred, got ' + mean.toFixed(2));
+  const e = (a, b) => order.slice(1 + Math.floor(a * 28), 1 + Math.floor(b * 28)).reduce((s, t) => s + f(t.id).energy, 0) / Math.max(1, Math.floor(b * 28) - Math.floor(a * 28));
+  assert.ok(e(0.5, 0.75) > e(0.85, 1), 'the peak is warmer than the settle');
+  assert.ok(ARCS.soft(0.62) > ARCS.soft(0) && ARCS.soft(0.62) > ARCS.soft(1));
+  const live = planShow([song(1), song(2, 'Seetha Yame (Live)'), song(3), song(4), song(5), song(6)], () => null, []).map((p) => p.track.id);
+  assert.ok(live.indexOf('s2') >= 3, 'live take pushed late');
 });
