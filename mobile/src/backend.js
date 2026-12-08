@@ -174,7 +174,12 @@ const streamKeys = new Map();   // key → { id, s }, oldest first
 const keyFor = new Map();       // video id → its current key
 let streamSeq = 0;
 function dropKey(k) { streamKeys.delete(k); Soncle.forgetStream({ key: k }).catch(() => {}); }
-let desktopStreamsOff = false;   // Windows preview: set once the host's stream proxy fails
+let desktopStreamsOff = false;   // Windows preview: set once the host's stream proxy keeps failing
+// One failed song used to switch the native proxy off for the whole session, so every later song
+// went through the slower in-page path (slow starts, stalls). Now only that song falls back; the
+// proxy is switched off only after 3 failures within 10 minutes.
+const desktopFallbackIds = new Set();
+const desktopFailTimes = [];
 function nativeStreamUrl(id, force) {
   let key = keyFor.get(id);
   if (force || !key) {
@@ -356,20 +361,25 @@ const api = {
     // only a song whose lookup failed is looked up again.
     // Windows: the C# host's port of the same stream proxy (Web/WebStreams.cs)
     if (native) return nativeStreamUrl(t.id, false);
-    if (DESKTOP && !desktopStreamsOff) return nativeStreamUrl(t.id, false);
+    if (DESKTOP && !desktopStreamsOff && !desktopFallbackIds.has(t.id)) return nativeStreamUrl(t.id, false);
     if (bust) yt.invalidateStream(t.id);
     return mediaSourceUrl(t.id, { stream: async (id) => { await ready; return { ...(await stream(id, !!bust)), quality: quality() }; }, range: (s, a, b) => rangeOf(s, t.id, a, b), log });
   },
   // Windows preview: the host's stream proxy failed for this song. Note why in the host's log,
   // then play through the in-page path (as the phone's web build does) from now on.
-  srcFallback: DESKTOP ? async (t) => {
-    if (desktopStreamsOff) return null;
-    desktopStreamsOff = true;
+  srcFallback: DESKTOP ? async (t, err) => {
+    if (desktopStreamsOff || desktopFallbackIds.has(t.id)) return null;
+    desktopFallbackIds.add(t.id);
+    const now = Date.now();
+    desktopFailTimes.push(now);
+    while (desktopFailTimes.length && now - desktopFailTimes[0] > 10 * 60e3) desktopFailTimes.shift();
+    if (desktopFailTimes.length >= 3) desktopStreamsOff = true;
+    const why = err ? ` (player: ${err.name || 'Error'}: ${err.message || err})` : '';
     try {
       const r = await fetch(nativeStreamUrl(t.id, false), { headers: { Range: 'bytes=0-1' } });
-      hostPost({ type: 'log', text: `native stream failed for playback: HTTP ${r.status} ${r.statusText} ${r.headers.get('content-type') || ''}` });
+      hostPost({ type: 'log', text: `native stream failed for playback: HTTP ${r.status} ${r.statusText} ${r.headers.get('content-type') || ''}${why}${desktopStreamsOff ? ' - proxy off for this session' : ' - this song only'}` });
     } catch (e) {
-      hostPost({ type: 'log', text: 'native stream failed for playback: ' + (e?.message || e) });
+      hostPost({ type: 'log', text: 'native stream failed for playback: ' + (e?.message || e) + why });
     }
     return mediaSourceUrl(t.id, { stream: async (id) => { await ready; return { ...(await stream(id, false)), quality: quality() }; }, range: (s, a, b) => rangeOf(s, t.id, a, b), log });
   } : undefined,
@@ -500,6 +510,21 @@ if (DESKTOP) {
     localPending: () => Soncle.localPending(),
     localReveal: (id) => Soncle.localReveal({ id }),
     onLocalProgress: (fn) => { Soncle.addListener('localProgress', fn); },
+  });
+  // Local files never go to YouTube: the desktop app answered these itself for lc_ ids (src/main.mjs).
+  const isLocalId = (id) => /^lc_[0-9a-f]{16}$/.test(String(id || ''));
+  const yt = { prefetch: api.prefetch, upNext: api.upNext, related: api.related, rate: api.rate, songInfo: api.songInfo };
+  Object.assign(api, {
+    prefetch: async (id) => {
+      if (!isLocalId(id)) return yt.prefetch(id);
+      const t = (await Soncle.localTracks().catch(() => [])).find((x) => x.id === id);
+      if (!t) throw new Error('File not found — it may have been moved or deleted.');
+      return { client: 'LOCAL', lufs: t.loudnessDb != null ? -18 + t.loudnessDb : null, offline: true };
+    },
+    upNext: (id, pl) => (isLocalId(id) ? Promise.resolve([]) : yt.upNext(id, pl)),
+    related: (id) => (isLocalId(id) ? Promise.resolve({ sections: [] }) : yt.related(id)),
+    rate: (id, like) => (isLocalId(id) ? Promise.resolve(false) : yt.rate(id, like)),
+    songInfo: (id) => (isLocalId(id) ? Promise.resolve(null) : yt.songInfo(id)),
   });
   const phoneSrcFor = api.srcFor;
   api.srcFor = (t, bust) => (/^lc_[0-9a-f]{16}$/.test(t?.id || '') ? `https://host.soncle.local/_soncle/local/${t.id}${bust ? '?r=' + Date.now() : ''}` : phoneSrcFor(t, bust));
