@@ -179,6 +179,7 @@ let desktopStreamsOff = false;   // Windows preview: set once the host's stream 
 // went through the slower in-page path (slow starts, stalls). Now only that song falls back; the
 // proxy is switched off only after 3 failures within 10 minutes.
 const desktopFallbackIds = new Set();
+const localBlobs = new Map();   // Windows preview: id → blob URL of a local file (a few kept for crossfades and jingles)
 const desktopFailTimes = [];
 function nativeStreamUrl(id, force) {
   let key = keyFor.get(id);
@@ -367,6 +368,19 @@ const api = {
   },
   // Windows preview: the host's stream proxy failed for this song. Note why in the host's log,
   // then play through the in-page path (as the phone's web build does) from now on.
+  // Windows preview: the player refused a song (local files have no fallback); note why in the host's log
+  // local files as blob URLs: fetch() reads the host's file server, the media element doesn't (see app.js playSrc)
+  localBlobSrc: DESKTOP ? async (t) => {
+    const hit = localBlobs.get(t.id);
+    if (hit) return hit;
+    const r = await fetch(`https://host.soncle.local/_soncle/local/${t.id}`);
+    if (!r.ok) throw new Error(`local file: HTTP ${r.status} ${r.statusText}`);
+    const url = URL.createObjectURL(await r.blob());
+    localBlobs.set(t.id, url);
+    while (localBlobs.size > 6) { const [k, u] = localBlobs.entries().next().value; localBlobs.delete(k); URL.revokeObjectURL(u); }
+    return url;
+  } : undefined,
+  playerError: DESKTOP ? (t, err) => hostPost({ type: 'log', text: `player refused ${t?.id}: ${err?.name || 'Error'}: ${err?.message || err} src=${t?.id && /^lc_/.test(t.id) ? 'local' : 'stream'}` }) : undefined,
   srcFallback: DESKTOP ? async (t, err) => {
     if (desktopStreamsOff || desktopFallbackIds.has(t.id)) return null;
     desktopFallbackIds.add(t.id);
