@@ -5,6 +5,11 @@
 - **Local files play.** The Windows app looked every song up on YouTube before playing it, local
   files included, so they failed with "This video is unavailable". Local files now skip YouTube
   (song lookup, radio, related, likes, song info), as in the desktop app.
+- **Faster starts, fewer pauses.** When one song couldn't play through the app's native stream proxy,
+  Soncle switched the proxy off for the rest of the session and played every later song through the
+  slower in-page path, which starts slower and can stall. Now only that song falls back; the proxy
+  is switched off only after 3 failures within 10 minutes. The log also records the player's own
+  error, so the first-song failure can be tracked down.
 - **Play as VC broadcast asks first:** re-arrange the songs for the best flow, or keep your own
   order (jingles and the ambience bed come either way).
 

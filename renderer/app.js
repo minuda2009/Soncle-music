@@ -2263,7 +2263,7 @@ async function loadTrack(t, tok, { startAt = 0, autoplay = true } = {}) {
       await engine.load(t, { src: srcFor(t), lufs: lufsFor(t, info), startAt, autoplay: auto });
     } catch (e) {
       // the Windows preview can fall back from its native stream proxy to the in-page path
-      const alt = tok === P.loadToken && api.srcFallback && !isLocal(t) ? await api.srcFallback(t).catch(() => null) : null;
+      const alt = tok === P.loadToken && api.srcFallback && !isLocal(t) ? await api.srcFallback(t, e).catch(() => null) : null;
       if (!alt) throw e;
       await engine.load(t, { src: alt, lufs: lufsFor(t, info), startAt, autoplay: auto });
     }
