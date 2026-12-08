@@ -43,6 +43,17 @@ function hostCall(plugin, method, args) {
   });
 }
 
+// Dropped files travel as WebView2 additional objects: the host gets each one's path (WebShell.cs, "dropFiles").
+function hostDrop(files) {
+  const wv = window.chrome?.webview;
+  if (!wv?.postMessageWithAdditionalObjects) return Promise.reject(new Error('Not in the Windows app'));
+  const id = ++seq;
+  return new Promise((resolve, reject) => {
+    pending.set(id, { resolve, reject });
+    wv.postMessageWithAdditionalObjects({ type: 'dropFiles', id }, [...(files || [])]);
+  });
+}
+
 export function registerPlugin(name) {
   return new Proxy({}, {
     get: (_, key) => {
@@ -55,6 +66,7 @@ export function registerPlugin(name) {
           return Promise.resolve({ remove: () => events.get(event)?.delete(fn) });
         };
       }
+      if (name === 'Soncle' && key === 'localOpenFiles') return (args) => hostDrop(args?.files);
       if (name === 'Soncle' && HOST_METHODS.has(key)) return (args) => hostCall(name, key, args);
       return () => Promise.reject(new Error('Not in the Windows app yet'));
     },

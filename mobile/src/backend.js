@@ -489,9 +489,14 @@ if (DESKTOP) {
     localFolders: () => Soncle.localFolders(),
     localAddFolder: () => Soncle.localAddFolder(),
     localRemoveFolder: (dir) => Soncle.localRemoveFolder({ dir }),
-    localScan: () => Soncle.localScan(),
+    // the page expects the scanned list back (as the desktop app's local.scan() gives); the host
+    // answers with a count, so read the list after it
+    localScan: async () => { await Soncle.localScan(); return Soncle.localTracks(); },
     localTracks: () => Soncle.localTracks(),
     localOpen: (paths) => Soncle.localOpen({ paths: paths || [] }),
+    // drag and drop: the page can't see a dropped file's path in WebView2, so the File objects
+    // themselves go to the host (postMessageWithAdditionalObjects), which reads their paths
+    localOpenFiles: (files) => Soncle.localOpenFiles({ files }),
     localPending: () => Soncle.localPending(),
     localReveal: (id) => Soncle.localReveal({ id }),
     onLocalProgress: (fn) => { Soncle.addListener('localProgress', fn); },
