@@ -11,6 +11,12 @@
 - **Ambience bed**: files in a local playlist named "…Ambience…", "…Fireplace…" or "…Bed…" loop quietly
   under everything (mixed before the limiter, so it still follows volume and never clips) and dip
   while a jingle plays.
+- **Smarter arranging for curated playlists** (the playlist-curation playbook, built into Flow):
+  one energy shape for the whole set (gentle start, warm peak about two-thirds in, calm finish),
+  the theme's core songs (carols, "Naththal"…) gathered around the middle, recordings decades apart
+  kept from blending into each other, and live takes kept away from crossfades. After Flow's
+  song-by-song pass, the whole order is polished at once, so the leftovers no longer pile up at the
+  end. Ported to C# too (`Soncle.Flow`), matching the JS exactly.
 - **Import Chosic CSV…** (same menu): use the CSV from Chosic's playlist analyzer for BPM, key and
   energy instead of waiting for Soncle's own analysis. Soncle reads the file you export; it doesn't
   scrape Chosic.
