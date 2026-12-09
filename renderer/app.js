@@ -4,7 +4,7 @@ import { Engine, EQ_BANDS, EQ_PRESETS, PRESET_PREAMP } from './engine.js';
 import { classifyOutput, androidOutputLabel, DEVICE_INFO } from './devices.js';
 import { planFlow, transition, featLabel, contextFor, flowCoverage, analysisOrder, afterFailure, pickNext } from './flow/flow.js';
 import { planShow, parseChosicCsv, matchChosic, createBed, trimSet, sleepTail } from './vc/broadcast.js';
-import { formatChapters, createClock, createRecorder, createOnAir, ONAIR_CSS } from './vc/show.js';
+import { formatChapters, chapterList, createClock, createRecorder, createOnAir, ONAIR_CSS } from './vc/show.js';
 import { parseLrc } from './lrc.js';
 import { hexToHsl, themeVars, dominantHue } from './palette.js';
 import { sample as sampleAudio, SR as SAMPLE_RATE } from './flow/sampler.js';
@@ -4635,7 +4635,7 @@ async function vcRecordToggle() {
   try {
     const stream = engine.outputStream();
     if (!stream) throw new Error('Start playing first');
-    sh.rec = createRecorder(stream, { kbps: 256 });
+    sh.rec = createRecorder(stream, { kbps: 256, open: vcRecSink });
     sh.rec.start();
     sh.recAt = sh.clock.now;
     sh.recBtn.textContent = 'Stop recording';
@@ -4643,18 +4643,42 @@ async function vcRecordToggle() {
     toast('Recording the show (the final mix, after the limiter). Keep Soncle\'s volume at 100%.');
   } catch (e) { sh.rec = null; toast('Could not record: ' + e.message); }
 }
+// Windows app: the recording goes straight to Videos\Soncle Broadcasts as it records (hybrid MP4),
+// so a crash keeps everything up to the last two seconds. Elsewhere it is held in memory.
+async function vcRecSink(ext) {
+  if (!api.recOpen) return null;
+  const f = await api.recOpen(vcFileName(ext));
+  const b64 = (u8) => { let s = ''; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s); };
+  // fragments are small (≈64 KB every 2 s); batch them so the bridge isn't called for every box
+  let buf = [], n = 0;
+  const flush = async () => { if (!n) return; const all = new Uint8Array(n); let o = 0; for (const p of buf) { all.set(p, o); o += p.length; } buf = []; n = 0; await api.recWrite(f.id, b64(all)); };
+  return {
+    write: async (u8) => { buf.push(u8.slice()); n += u8.length; if (n >= 48 * 1024) await flush(); },
+    patch: async (offset, bytes) => { await flush(); await api.recPatch(f.id, offset, b64(bytes)); },
+    close: async () => { await flush(); await api.recClose(f.id); return { path: f.path }; },
+  };
+}
 async function vcSaveRecording() {
   const sh = VC.show; if (!sh?.rec) return;
   const rec = sh.rec; sh.rec = null;
   sh.recBtn.textContent = 'Record';
   sh.bar.querySelector('.rec-dot').hidden = true;
-  const blob = await rec.stop();
-  const name = vcFileName(rec.ext);
-  saveBlob(blob, name);
-  // chapters measured from where the recording started
+  // chapters measured from where the recording started (show clock and recording both pause with the music)
   const off = sh.recAt || 0;
-  saveBlob(new Blob([formatChapters(sh.log.filter((e) => e.at >= off - 1).map((e) => ({ ...e, at: Math.max(0, e.at - off) })))], { type: 'text/plain' }), name.replace(/\.\w+$/, ' chapters.txt'));
-  toast(`Saved ${name} (${(blob.size / 1048576).toFixed(0)} MB) and its chapters`);
+  const log = sh.log.filter((e) => e.at >= off - 1).map((e) => ({ ...e, at: Math.max(0, e.at - off) }));
+  const name = vcFileName(rec.ext);
+  try {
+    const res = await rec.stop({ chapters: chapterList(log).map((c) => ({ at: c.at, title: c.text })) });
+    const txt = formatChapters(log);
+    if (res.path) {
+      await api.recText?.(name.replace(/\.\w+$/, ' chapters.txt'), txt);
+      toast(`Saved to ${res.path} (${(res.size / 1048576).toFixed(0)} MB) with its chapters`, api.recReveal ? { label: 'Show', fn: () => api.recReveal(res.path) } : undefined);
+    } else {
+      saveBlob(res.blob, name);
+      saveBlob(new Blob([txt], { type: 'text/plain' }), name.replace(/\.\w+$/, ' chapters.txt'));
+      toast(`Saved ${name} (${(res.size / 1048576).toFixed(0)} MB) and its chapters`);
+    }
+  } catch (e) { toast('The recording could not be finished: ' + e.message); }
 }
 const vcFileName = (ext) => `VC ${(VC.active?.title || 'broadcast').replace(/[^\p{L}\p{N} _-]+/gu, '').trim()} ${new Date().toISOString().slice(0, 10)}.${ext}`;
 function saveBlob(blob, name) {
@@ -4676,8 +4700,7 @@ function vcChapters(show) {
 }
 async function vcShowEnd(finish) {
   const sh = VC.show; if (!sh) return;
-  if (finish && sh.rec) await vcSaveRecording();
-  else if (sh.rec) await sh.rec.stop();
+  if (sh.rec) await vcSaveRecording();   // a recording is never thrown away, even when the show is left
   clearInterval(sh.timer);
   sh.clock.stop();
   sh.onair?.close();

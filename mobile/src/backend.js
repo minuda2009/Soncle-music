@@ -547,6 +547,13 @@ if (DESKTOP) {
     localOpenFiles: (files) => Soncle.localOpenFiles({ files }),
     localPending: () => Soncle.localPending(),
     localReveal: (id) => Soncle.localReveal({ id }),
+    // VC Broadcast recordings: written to Videos\Soncle Broadcasts as they record (hybrid MP4)
+    recOpen: (name) => Soncle.recOpen({ name }),
+    recWrite: (id, data) => Soncle.recWrite({ id, data }),
+    recPatch: (id, offset, data) => Soncle.recPatch({ id, offset, data }),
+    recClose: (id) => Soncle.recClose({ id }),
+    recText: (name, text) => Soncle.recText({ name, text }),
+    recReveal: (path) => Soncle.recReveal({ path }),
     onLocalProgress: (fn) => { Soncle.addListener('localProgress', fn); },
   });
   // Local files never go to YouTube: the desktop app answered these itself for lc_ ids (src/main.mjs).

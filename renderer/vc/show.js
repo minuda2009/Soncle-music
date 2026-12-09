@@ -1,4 +1,5 @@
 // Soncle · by minuda2009 (https://github.com/minuda2009) · GPL-3.0-or-later
+import { createHybridMp4 } from './mp4.js';
 // VC Broadcast, full show: the show clock and chapter log (YouTube description timestamps),
 // recording the final mix, and the on-air screen for OBS. Pure parts are exported for tests.
 
@@ -14,7 +15,8 @@ export function stamp(sec, long) {
  * The opening jingle is "Intro"; other jingles fold into the song after them; the sleep section is one
  * chapter; chapters closer than `minGap` seconds are merged (YouTube needs ≥ 10 s each, first at 0:00).
  */
-export function formatChapters(log, { minGap = 10, sleepLabel = 'Winter Sleep', introLabel = 'Intro' } = {}) {
+/** Chapters as [{ at, text }]: Intro first at 0, jingles folded in, sleep as one, none closer than minGap. */
+export function chapterList(log, { minGap = 10, sleepLabel = 'Winter Sleep', introLabel = 'Intro' } = {}) {
   const out = [];
   let sleeping = false;
   for (const [i, e] of log.entries()) {
@@ -30,6 +32,11 @@ export function formatChapters(log, { minGap = 10, sleepLabel = 'Winter Sleep', 
     merged.push({ ...c });
   }
   if (merged.length) merged[0].at = 0;
+  return merged;
+}
+
+export function formatChapters(log, o) {
+  const merged = chapterList(log, o);
   const long = merged.some((c) => c.at >= 3600);
   return merged.map((c) => `${stamp(c.at, long)} ${c.text}`).join('\n');
 }
@@ -47,25 +54,67 @@ export function createClock(isPlaying) {
 }
 
 /** Record a MediaStream (the engine's final output) to an Opus/WebM file, pausing with the music. */
-export function createRecorder(stream, { kbps = 256 } = {}) {
-  const type = ['audio/webm;codecs=opus', 'audio/webm', 'audio/ogg;codecs=opus'].find((t) => window.MediaRecorder?.isTypeSupported?.(t));
+/**
+ * Records the show. MP4 (AAC) when the browser can, written as a hybrid MP4 (see mp4.js): to disk
+ * as it records when `open` gives a file sink, and finished with the duration and chapters on stop.
+ * Falls back to WebM/Opus held in memory. `open(ext)` → { write(bytes), patch(offset, bytes),
+ * close() → { path?, blob? } }, or null for memory.
+ */
+export function createRecorder(stream, { kbps = 256, open = null, slice = 2000 } = {}) {
+  const types = ['audio/mp4;codecs=mp4a.40.2', 'audio/mp4;codecs=opus', 'audio/mp4', 'audio/webm;codecs=opus', 'audio/webm', 'audio/ogg;codecs=opus'];
+  const type = types.find((t) => window.MediaRecorder?.isTypeSupported?.(t));
   if (!type) throw new Error('Recording is not supported here');
+  const ext = type.startsWith('audio/mp4') ? 'mp4' : type.includes('ogg') ? 'ogg' : 'webm';
   const rec = new MediaRecorder(stream, { mimeType: type, audioBitsPerSecond: kbps * 1000 });
-  const chunks = [];
-  rec.ondataavailable = (e) => { if (e.data?.size) chunks.push(e.data); };
+  const hybrid = ext === 'mp4' ? createHybridMp4() : null;
+  let sink = null, chain = Promise.resolve(), failed = null, active = 0, since = 0;
+  const mem = () => {
+    const parts = [];
+    return {
+      write: (b) => { parts.push(b.slice()); },
+      patch: (offset, bytes) => {   // the header is always in the first pieces
+        let o = 0;
+        for (const p of parts) {
+          const from = Math.max(offset, o), to = Math.min(offset + bytes.length, o + p.length);
+          if (from < to) p.set(bytes.subarray(from - offset, to - offset), from - o);
+          o += p.length;
+          if (o >= offset + bytes.length) break;
+        }
+      },
+      close: () => ({ blob: new Blob(parts, { type: type.split(';')[0] }) }),
+    };
+  };
+  const run = (fn) => { chain = chain.then(fn).catch((e) => { failed = failed || e; }); return chain; };
+  rec.ondataavailable = (e) => {
+    if (!e.data?.size) return;
+    run(async () => {
+      if (!sink) sink = (open && (await open(ext))) || mem();
+      const b = new Uint8Array(await e.data.arrayBuffer());
+      for (const piece of hybrid ? hybrid.push(b) : [b]) await sink.write(piece);
+    });
+  };
+  const tick = () => { if (since) { active += (performance.now() - since) / 1000; since = 0; } };
   return {
-    start() { rec.start(10000); },
-    pause() { if (rec.state === 'recording') rec.pause(); },
-    resume() { if (rec.state === 'paused') rec.resume(); },
+    ext,
+    get error() { return failed; },
+    get seconds() { return active + (since ? (performance.now() - since) / 1000 : 0); },
+    start() { rec.start(slice); since = performance.now(); },
+    pause() { if (rec.state === 'recording') { rec.pause(); tick(); } },
+    resume() { if (rec.state === 'paused') { rec.resume(); since = performance.now(); } },
     get state() { return rec.state; },
-    stop() {
-      return new Promise((resolve) => {
-        if (rec.state === 'inactive') return resolve(new Blob(chunks, { type }));
-        rec.onstop = () => resolve(new Blob(chunks, { type }));
-        rec.stop();
+    /** Stop and finish the file; chapters: [{ at (s from the start of the recording), title }]. */
+    async stop({ chapters = [] } = {}) {
+      tick();
+      if (rec.state !== 'inactive') await new Promise((resolve) => { rec.onstop = resolve; rec.stop(); });
+      await run(async () => {
+        if (!sink) sink = (open && (await open(ext))) || mem();
+        const fix = hybrid?.finish({ durationSec: active, chapters });
+        if (fix) await sink.patch(fix.offset, fix.bytes);
       });
+      const res = await sink.close();
+      if (failed) throw failed;
+      return { ...res, ext, seconds: active, size: res.blob?.size ?? hybrid?.written ?? 0 };
     },
-    ext: type.includes('ogg') ? 'ogg' : 'webm',
   };
 }
 
