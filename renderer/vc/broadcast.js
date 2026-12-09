@@ -192,3 +192,62 @@ export function createBed(ctx, connect, { level = 0.12, jingleDip = 0.45 } = {})
     get playing() { return on; },
   };
 }
+
+/**
+ * Trim a big pool to a target length by dropping the songs that fit a calm show worst:
+ * repeats of the same song (cover/original, same title), live takes, the most energetic songs,
+ * too many by one artist, songs that could not be measured. Songs of the theme (Christmas,
+ * cold, mist, winter) are kept longer. Keeps the pool's order (the arrangement happens after).
+ * @param songs     tracks with .duration in seconds
+ * @param feat      id → { energy } | null
+ * @param o         { targetSec, calm = 0.55, themeRe, keep: Set of ids never dropped }
+ */
+const SEASON = /seetha|seethala|sisil|hima|meedum|pini|hemantha|naththal|christmas|carol|bethlehem|mariyani|snow|winter|hanthana|සීත|හිම|මීදුම|පිනි|නත්තල්/i;
+export function trimSet(songs, feat, o = {}) {
+  const target = o.targetSec || Infinity;
+  const calm = o.calm ?? 0.55, themeRe = o.themeRe ?? SEASON;
+  const total = (xs) => xs.reduce((a, t) => a + (t.duration || 210), 0);   // unknown length: count ~3.5 min
+  if (total(songs) <= target) return songs.slice();
+  const key = (t) => norm(t.title).replace(/\b(cover|instrumental|piano|version|official|audio|video|lyrics?|remix|live)\b/g, '').replace(/\s+/g, ' ').trim();
+  const seen = new Map(), perArtist = new Map();
+  const bad = new Map();
+  for (const t of songs) {
+    const f = feat(t.id), k = key(t), a = norm(t.artists?.[0]?.name);
+    let b = 0;
+    if (seen.has(k)) b += 3; else seen.set(k, t.id);                           // the same song twice: keep the first
+    if (/\blive\b|\(live|concert/i.test(t.title || '')) b += 2;               // applause / stage talk
+    if (f?.energy != null) b += Math.max(0, f.energy - calm) * 4;              // too lively for the vibe
+    else b += 0.25;                                                            // not measured: unsure
+    if (a) { const n = (perArtist.get(a) || 0) + 1; perArtist.set(a, n); if (n > 3) b += 0.4 * (n - 3); }
+    if (themeRe.test(`${t.title || ''} ${t.album?.name || ''}`)) b -= 0.6;     // seasonal songs stay longer
+    bad.set(t.id, b);
+  }
+  const keep = o.keep || new Set();
+  const out = songs.slice();
+  const order = songs.filter((t) => !keep.has(t.id)).sort((x, y) => bad.get(y.id) - bad.get(x.id));
+  for (const t of order) {
+    if (total(out) <= target) break;
+    out.splice(out.indexOf(t), 1);
+  }
+  return out;
+}
+
+/**
+ * A sleep section after the show: the tracks play on in a shuffled order until `targetSec`, each
+ * coming back here and there but never within `gap` of its last play.
+ */
+export function sleepTail(tracks, targetSec, { seed = 1, gap = 2 } = {}) {
+  tracks = tracks.filter((t) => t?.id);
+  if (!tracks.length || !(targetSec > 0)) return [];
+  let s = seed >>> 0 || 1;
+  const rnd = () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296);
+  const g = Math.min(gap, tracks.length - 1);
+  const out = []; let sec = 0;
+  while (sec < targetSec && out.length < 500) {
+    const recent = new Set(out.slice(-g).map((t) => t.id));
+    const pool = tracks.filter((t) => !recent.has(t.id));
+    const t = pool[Math.floor(rnd() * pool.length)];
+    out.push(t); sec += t.duration || 180;
+  }
+  return out;
+}
