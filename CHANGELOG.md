@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased: VC Broadcast — measured first, nothing pinned; Windows songs play from memory
+
+- **Every song is measured before a broadcast starts.** A "Getting the broadcast ready" step measures
+  tempo, key and energy for each song and the loudness of local files (EBU R128, the whole file), so
+  the order and the levels are right from the first song. Streams use YouTube's own loudness
+  measurement. "Start now" skips the wait.
+- **No pinned first and last song.** The arrangement now picks the opener (the song that best fits
+  a gentle start) and the closer itself. Ported to `Soncle.Flow` (`PinFirst` / `PinLast`).
+- **Fewer delays and pauses on Windows.** Songs (streams and local files) load fully into memory
+  before they play, and the next song loads while the current one plays, so a song can't stall
+  halfway and the next one is ready for the crossfade. If loading fails, Soncle streams as before.
+
 ## Unreleased: Soncle Preview for Windows — crossfades are smooth again
 
 - **No more hard cut 10 seconds before the end of a song.** When the player refuses the app's

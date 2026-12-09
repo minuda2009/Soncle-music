@@ -2247,7 +2247,18 @@ async function playAt(i, { startAt = 0, autoplay = true, viaSkip = false } = {})
 const srcFor = (t, bust) => (api.srcFor ? api.srcFor(t, bust) : 'mstream://' + t.id + (bust ? '?r=' + Date.now() : ''));
 // Windows preview: its player won't load local files from the host's URL, but fetch() can read them,
 // so local files play from an in-memory copy (blob URL). Everywhere else this is srcFor.
-const playSrc = async (t, bust) => (isLocal(t) && api.localBlobSrc ? api.localBlobSrc(t) : srcFor(t, bust));
+const playSrc = async (t, bust) => {
+  if (!api.blobSrc) return srcFor(t, bust);
+  try { return await api.blobSrc(t, { fresh: !!bust }); } catch (e) {
+    console.warn('blob load failed, streaming instead', t.id, e.message);
+    return srcFor(t, bust);
+  }
+};
+// load the next song into memory while this one plays (Windows preview), so it starts and blends at once
+function preloadNext() {
+  clearTimeout(preloadNext.t);
+  preloadNext.t = setTimeout(() => { const nx = P.queue[P.idx + 1]; if (nx && api.blobSrc) api.blobSrc(nx).catch(() => {}); }, 4000);
+}
 async function loadTrack(t, tok, { startAt = 0, autoplay = true } = {}) {
   t._retried = false;
   t._started = false;
@@ -2320,6 +2331,7 @@ function afterStart(t) {
 function onTrackChanged(t) {
   P.lvlAvg = null; P.quietMs = 0;
   vcOnTrack(t);
+  preloadNext();
   updateNowPlayingUI(true);
   renderQueue();
   markPlayingRows();
@@ -4418,7 +4430,8 @@ async function startBroadcast(it) {
   const arrange = await vcAskArrange(songs.length);
   if (arrange == null) return;
   await loadFeats([...songs, ...jingles].map((t) => t.id));
-  const plan = planShow(songs, vcFeat, jingles, { minGap: S().vcMinGap ?? 3, maxGap: S().vcMaxGap ?? 7, arrange });
+  if (!(await vcPrepare([...songs, ...jingles]))) return;
+  const plan = planShow(songs, vcFeat, jingles, { minGap: S().vcMinGap ?? 3, maxGap: S().vcMaxGap ?? 7, arrange, pinEnds: false });
   P.queue = plan.map((p) => ({ ...withQid(p.track), vcJingle: p.jingle }));
   P.flow = null; P.original = null; P.shuffle = false; P.radioSeed = null;
   P.source = 'VC broadcast • ' + it.title;
@@ -4431,12 +4444,61 @@ async function startBroadcast(it) {
   const n = plan.filter((p) => p.jingle).length;
   toast(`VC broadcast: ${songs.length} songs, ${n} jingle${n === 1 ? '' : 's'}${jingles.length ? '' : ' (make a local playlist named "VC Jingles" to add them)'}${ambience.length ? ', ambience on' : ''}`);
 }
+// Before a show: measure every song (tempo, key, energy; loudness of local files) so the order and the
+// levels are right from the first song. Runs in the background queue; "Start now" skips the wait.
+function vcPrepare(tracks) {
+  ensureFeatures(tracks, { front: true });
+  const locals = tracks.filter((t) => isLocal(t) && DB.lufs?.[t.id] == null);
+  let loudDone = 0;
+  (async () => { for (const t of locals) { try { const v = await measureLufs(t); if (v != null) { DB.lufs[t.id] = +v.toFixed(2); persist('lufs'); } } catch (e) { console.warn('vc: loudness', t.id, e.message); } loudDone++; } })();
+  return new Promise((resolve) => {
+    const status = h('p', null, 'Measuring…');
+    let timer = null;
+    const done = (v) => { clearInterval(timer); closeModal(); resolve(v); };
+    const tick = () => {
+      const measured = tracks.filter((t) => FLOW.feats.has(t.id) || FLOW.failed.has(t.id)).length;
+      status.textContent = `Measured ${measured} of ${tracks.length} songs${locals.length ? ` • loudness of ${loudDone} of ${locals.length} local files` : ''}. Streams use YouTube's own loudness measurement.`;
+      if (measured >= tracks.length && loudDone >= locals.length) done(true);
+    };
+    modal(h('div', { class: 'dialog' }, h('h3', null, 'Getting the broadcast ready'),
+      h('p', null, 'Soncle is measuring every song so the order and the levels are right from the start. This takes about 3 seconds a song.'),
+      status,
+      h('div', { class: 'd-actions' },
+        h('button', { class: 'text-btn', onclick: () => done(false) }, 'Cancel'),
+        h('button', { class: 'text-btn', onclick: () => done(true) }, 'Start now'))));
+    tick(); timer = setInterval(tick, 1000);
+  });
+}
+// Integrated loudness (EBU R128: K-weighting, 400 ms blocks, absolute and relative gates) of a whole file
+async function measureLufs(t) {
+  if (!api.blobSrc) return null;
+  const data = await (await fetch(await api.blobSrc(t))).arrayBuffer();
+  const ab = await new OfflineAudioContext(1, 1, 44100).decodeAudioData(data);
+  const off = new OfflineAudioContext(ab.numberOfChannels, ab.length, ab.sampleRate);
+  const src = off.createBufferSource(); src.buffer = ab;
+  const shelf = off.createBiquadFilter(); shelf.type = 'highshelf'; shelf.frequency.value = 1681; shelf.gain.value = 4;
+  const hp = off.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 38; hp.Q.value = 0.5;
+  src.connect(shelf).connect(hp).connect(off.destination); src.start();
+  const r = await off.startRendering();
+  const sr = r.sampleRate, blk = Math.round(0.4 * sr), hop = Math.round(0.1 * sr);
+  const sq = new Float64Array(r.length + 1);   // running sum of squares over all channels
+  const ch = Array.from({ length: r.numberOfChannels }, (_, i) => r.getChannelData(i));
+  for (let i = 0; i < r.length; i++) { let z = 0; for (const c of ch) z += c[i] * c[i]; sq[i + 1] = sq[i] + z; }
+  const L = (z) => -0.691 + 10 * Math.log10(z);
+  const blocks = [];
+  for (let i = 0; i + blk <= r.length; i += hop) blocks.push((sq[i + blk] - sq[i]) / blk);
+  const abs = blocks.filter((z) => z > 0 && L(z) > -70);
+  if (!abs.length) return null;
+  const m1 = abs.reduce((a, b) => a + b, 0) / abs.length;
+  const rel = abs.filter((z) => L(z) > L(m1) - 10);
+  return L(rel.reduce((a, b) => a + b, 0) / rel.length);
+}
 // Ask once per start: arrange for the best flow, or keep the playlist's own order (jingles go in either way)
 function vcAskArrange(n) {
   return new Promise((resolve) => {
     const done = (v) => { closeModal(); resolve(v); };
     modal(h('div', { class: 'dialog' }, h('h3', null, 'Play as VC broadcast'),
-      h('p', null, `Re-arrange the ${n} songs for the best flow? Soncle orders them by tempo, key and energy (gentle start, warm peak, calm finish) and keeps your first and last song in place. Jingles are added either way.`),
+      h('p', null, `Re-arrange the ${n} songs for the best flow? Soncle measures every song first, then orders them by tempo, key and energy: gentle start, warm peak, calm finish. Jingles are added either way.`),
       h('div', { class: 'd-actions' },
         h('button', { class: 'text-btn', onclick: () => done(null) }, 'Cancel'),
         h('button', { class: 'text-btn', onclick: () => done(false) }, 'Keep my order'),
@@ -4457,7 +4519,7 @@ function vcReplan() {
   for (let i = fixed.length - 1; i >= 0; i--) { if (fixed[i].vcJingle) break; if (!anchor) anchor = fixed[i]; else since++; }
   if (!anchor) anchor = rest.shift();   // the last fixed item is a jingle: the next song leads
   else if (!rest.length) return;
-  const plan = planShow([anchor, ...rest], vcFeat, A.jingles, { minGap: S().vcMinGap ?? 3, maxGap: S().vcMaxGap ?? 7, noOpener: true, since, arrange: A.arrange }).slice(fixed.includes(anchor) ? 1 : 0);
+  const plan = planShow([anchor, ...rest], vcFeat, A.jingles, { minGap: S().vcMinGap ?? 3, maxGap: S().vcMaxGap ?? 7, noOpener: true, since, arrange: A.arrange, pinEnds: 'first' }).slice(fixed.includes(anchor) ? 1 : 0);
   P.queue.splice(keep, P.queue.length - keep, ...plan.map((p) => ({ ...withQid(p.track), vcJingle: p.jingle })));
   queueChanged();
 }

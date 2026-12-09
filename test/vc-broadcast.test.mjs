@@ -73,3 +73,12 @@ test('curation: carols gather in the middle, energy follows the soft arc', () =>
   const live = planShow([song(1), song(2, 'Seetha Yame (Live)'), song(3), song(4), song(5), song(6)], () => null, []).map((p) => p.track.id);
   assert.ok(live.indexOf('s2') >= 3, 'live take pushed late');
 });
+
+test('pinEnds: false lets the arrangement choose the opener and closer', () => {
+  const list = Array.from({ length: 12 }, (_, i) => song(200 + i));
+  const f = (id) => ({ bpm: 80, bpmConf: 0.8, camelot: '8A', energy: { s200: 0.95, s211: 0.9 }[id] ?? 0.3 + (Number(id.slice(1)) % 5) / 20 });
+  const order = planShow(list, f, [], { pinEnds: false }).map((p) => p.track.id);
+  assert.equal(order.length, 12);
+  assert.equal(new Set(order).size, 12);
+  assert.notEqual(order[0], 's200', 'a loud song no longer opens just because it was first');
+});
