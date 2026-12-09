@@ -4,6 +4,7 @@ import { Engine, EQ_BANDS, EQ_PRESETS, PRESET_PREAMP } from './engine.js';
 import { classifyOutput, androidOutputLabel, DEVICE_INFO } from './devices.js';
 import { planFlow, transition, featLabel, contextFor, flowCoverage, analysisOrder, afterFailure, pickNext } from './flow/flow.js';
 import { planShow, parseChosicCsv, matchChosic, createBed, trimSet, sleepTail } from './vc/broadcast.js';
+import { formatChapters, createClock, createRecorder, createOnAir, ONAIR_CSS } from './vc/show.js';
 import { parseLrc } from './lrc.js';
 import { hexToHsl, themeVars, dominantHue } from './palette.js';
 import { sample as sampleAudio, SR as SAMPLE_RATE } from './flow/sampler.js';
@@ -4420,7 +4421,8 @@ init();
 // ================= VC Broadcast (renderer/vc/broadcast.js) =================
 // A local playlist played as a Vibes of Ceylon show: Flow-arranged songs, jingles every few songs from
 // the local playlist named "…Jingles…", and an ambience bed from the one named "…Ambience/Fireplace/Bed…".
-const VC = { active: null, bed: null, chosic: new Map(), replanT: null, tick: null };
+const VC = { active: null, bed: null, chosic: new Map(), replanT: null, tick: null, show: null };
+const VC_OUTRO = /\b(outro|sign ?off|good ?night|closing)\b/i;
 const vcFeat = (id) => VC.chosic.get(id) || featRanked(id);
 const vcList = (re) => DB.playlists.find((p) => re.test(p.name))?.tracks || [];
 async function startBroadcast(it) {
@@ -4436,11 +4438,15 @@ async function startBroadcast(it) {
   const songs = songsMin > 0 ? trimSet(pool, vcFeat, { targetSec: songsMin * 60 }) : pool;
   const plan = planShow(songs, vcFeat, jingles, { minGap: S().vcMinGap ?? 3, maxGap: S().vcMaxGap ?? 7, arrange, pinEnds: false });
   const tail = sleepTail(sleep, sleepMin * 60, { seed: Date.now() });
-  P.queue = [...plan.map((p) => ({ ...withQid(p.track), vcJingle: p.jingle })), ...tail.map((t) => ({ ...withQid(t), vcSleep: true }))];
+  // show structure: a jingle named "…outro / sign off / goodnight…" closes the songs, before the sleep section
+  const outro = jingles.find((j) => VC_OUTRO.test(j.title || ''));
+  const body = plan.filter((p) => !(outro && p.track.id === outro.id));
+  P.queue = [...body.map((p) => ({ ...withQid(p.track), vcJingle: p.jingle })), ...(outro ? [{ ...withQid(outro), vcJingle: true, vcOutro: true }] : []), ...tail.map((t) => ({ ...withQid(t), vcSleep: true }))];
   P.flow = null; P.original = null; P.shuffle = false; P.radioSeed = null;
   P.source = 'VC broadcast • ' + it.title;
   P.sourceKey = srcKey(it) || 'vc';
-  VC.active = { songs, jingles, queue: P.queue, ambience, arrange };
+  VC.active = { songs, jingles: jingles.filter((j) => j !== outro), queue: P.queue, ambience, arrange, title: it.title };
+  vcShowStart();
   if (songs.length < pool.length) console.info(`vc: trimmed ${pool.length} → ${songs.length} songs for ${songsMin} min`);
   updateNpFrom();
   playAt(0);
@@ -4527,7 +4533,7 @@ function vcReplan() {
   if (!A || P.queue !== A.queue) return;
   const nearEnd = engine.xfading || P.xfPending || (engine.duration && engine.duration - engine.currentTime < 35);
   const keep = Math.min(P.queue.length, P.idx + (nearEnd ? 2 : 1));
-  const sleepAt = P.queue.findIndex((t) => t.vcSleep);
+  const sleepAt = P.queue.findIndex((t) => t.vcSleep || t.vcOutro);
   if (sleepAt >= 0 && P.idx + 1 >= sleepAt) return;   // the songs are over; the sleep section plays as built
   const tailSleep = sleepAt >= 0 ? P.queue.slice(sleepAt) : [];
   const fixed = P.queue.slice(0, keep);
@@ -4544,8 +4550,9 @@ function vcReplan() {
 }
 function vcOnTrack(t) {
   const A = VC.active;
-  if (A && P.queue !== A.queue) { VC.active = null; if (VC.bed) { VC.bed.stop(); VC.bed = null; } clearInterval(VC.tick); return; }
+  if (A && P.queue !== A.queue) { VC.active = null; if (VC.bed) { VC.bed.stop(); VC.bed = null; } clearInterval(VC.tick); vcShowEnd(false); return; }
   if (!A) return;
+  vcShowTrack(t);
   if (!VC.bed && A.ambience.length && engine.ctx) {
     VC.bed = createBed(engine.ctx, (n) => engine.connectExtra(n), { level: S().vcBedLevel ?? 0.12 });
     const bed = VC.bed;
@@ -4567,4 +4574,114 @@ function importChosic(it) {
     toast(rows.length ? `Chosic data: matched ${m.size} of ${rows.length} songs` : "That file doesn't look like a Chosic export");
   };
   inp.click();
+}
+
+// ---------- VC Broadcast: the show (chapters, recording, on-air screen, the end) ----------
+function vcShowStart() {
+  vcShowEnd(false);
+  if (!document.getElementById('vcOnAirCss')) document.head.append(h('style', { id: 'vcOnAirCss' }, ONAIR_CSS));
+  const clock = createClock(() => !engine.paused);
+  clock.start();
+  const time = h('span', { class: 'vc-time' }, '0:00');
+  const recBtn = h('button', { class: 'text-btn', onclick: () => vcRecordToggle() }, 'Record');
+  const bar = h('div', { class: 'vc-bar' },
+    h('span', { class: 'rec-dot', hidden: true }), time,
+    h('button', { class: 'text-btn', onclick: () => vcOnAir() }, 'On-air screen'),
+    recBtn,
+    h('button', { class: 'text-btn', onclick: () => vcChapters(true) }, 'Chapters'),
+    h('button', { class: 'text-btn', onclick: () => vcShowEnd(true) }, 'End show'));
+  document.body.append(bar);
+  VC.show = { clock, log: [], rec: null, onair: null, bar, time, recBtn, timer: null, ended: false };
+  VC.show.timer = setInterval(() => {
+    const sh = VC.show; if (!sh) return;
+    time.textContent = formatTime(sh.clock.now);
+    if (sh.rec) { if (engine.paused) sh.rec.pause(); else sh.rec.resume(); }
+    // the very end: the last item finished and nothing plays → wrap up (fade the bed, stop recording)
+    const last = P.queue[P.queue.length - 1];
+    if (VC.active && last && P.current?.qid === last.qid && engine.duration && engine.duration - engine.currentTime < 8 && !sh.ending) {
+      sh.ending = true;
+      VC.bed?.stop();
+      setTimeout(() => { if (VC.show === sh) vcShowEnd(true); }, Math.max(1000, (engine.duration - engine.currentTime + 3) * 1000));
+    }
+  }, 500);
+}
+const formatTime = (s) => { s = Math.floor(s); const h_ = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60); return (h_ ? h_ + ':' + String(m).padStart(2, '0') : m) + ':' + String(s % 60).padStart(2, '0'); };
+function vcShowTrack(t) {
+  const sh = VC.show; if (!sh || !t) return;
+  sh.log.push({ at: sh.clock.now, title: t.title || '', artist: t.artists?.[0]?.name || '', kind: t.vcJingle ? 'jingle' : t.vcSleep ? 'sleep' : 'song' });
+  sh.onair?.update(t, P.queue[P.idx + 1]);
+}
+function vcOnAir() {
+  const sh = VC.show; if (!sh) return;
+  if (sh.onair) { sh.onair.close(); return; }
+  const pick = (bg) => {
+    sh.onair = createOnAir(h, { title: S().vcShowTitle || VC.active?.title || '', background: bg, onClose: () => { if (VC.show === sh) sh.onair = null; } });
+    sh.onair.update(P.current, P.queue[P.idx + 1]);
+    toast('On-air screen: capture this window in OBS. Esc to leave.');
+  };
+  if (VC.bgUrl) return pick(VC.bgUrl);
+  // background: your own image (kept for this session), or the playlist cover
+  const inp = h('input', { type: 'file', accept: 'image/*' });
+  inp.onchange = () => { const f = inp.files?.[0]; if (f) { VC.bgUrl = URL.createObjectURL(f); pick(VC.bgUrl); } };
+  modal(h('div', { class: 'dialog' }, h('h3', null, 'On-air screen'),
+    h('p', null, 'Pick a background image for the broadcast (a misty hill-country night, a fireplace…), or use the cover art.'),
+    h('div', { class: 'd-actions' },
+      h('button', { class: 'text-btn', onclick: () => { closeModal(); pick(thumbOf(P.current)?.replace(/=w\d+-h\d+/, '=w1920-h1080') || ''); } }, 'Use cover art'),
+      h('button', { class: 'text-btn', onclick: () => { closeModal(); inp.click(); } }, 'Pick image…'))));
+}
+async function vcRecordToggle() {
+  const sh = VC.show; if (!sh) return;
+  if (sh.rec) return vcSaveRecording();
+  try {
+    const stream = engine.outputStream();
+    if (!stream) throw new Error('Start playing first');
+    sh.rec = createRecorder(stream, { kbps: 256 });
+    sh.rec.start();
+    sh.recAt = sh.clock.now;
+    sh.recBtn.textContent = 'Stop recording';
+    sh.bar.querySelector('.rec-dot').hidden = false;
+    toast('Recording the show (the final mix, after the limiter). Keep Soncle\'s volume at 100%.');
+  } catch (e) { sh.rec = null; toast('Could not record: ' + e.message); }
+}
+async function vcSaveRecording() {
+  const sh = VC.show; if (!sh?.rec) return;
+  const rec = sh.rec; sh.rec = null;
+  sh.recBtn.textContent = 'Record';
+  sh.bar.querySelector('.rec-dot').hidden = true;
+  const blob = await rec.stop();
+  const name = vcFileName(rec.ext);
+  saveBlob(blob, name);
+  // chapters measured from where the recording started
+  const off = sh.recAt || 0;
+  saveBlob(new Blob([formatChapters(sh.log.filter((e) => e.at >= off - 1).map((e) => ({ ...e, at: Math.max(0, e.at - off) })))], { type: 'text/plain' }), name.replace(/\.\w+$/, ' chapters.txt'));
+  toast(`Saved ${name} (${(blob.size / 1048576).toFixed(0)} MB) and its chapters`);
+}
+const vcFileName = (ext) => `VC ${(VC.active?.title || 'broadcast').replace(/[^\p{L}\p{N} _-]+/gu, '').trim()} ${new Date().toISOString().slice(0, 10)}.${ext}`;
+function saveBlob(blob, name) {
+  const a = h('a', { href: URL.createObjectURL(blob), download: name });
+  document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+}
+function vcChapters(show) {
+  const sh = VC.show; if (!sh) return '';
+  const txt = formatChapters(sh.log);
+  if (show) {
+    navigator.clipboard?.writeText(txt).catch(() => {});
+    modal(h('div', { class: 'dialog' }, h('h3', null, 'Chapters (copied)'),
+      h('p', null, 'Paste these into the YouTube description. They are measured from the start of the show; a recording gets its own chapters file.'),
+      h('textarea', { class: 'field', rows: 12, style: 'width:100%;font:13px monospace', readonly: true }, txt),
+      h('div', { class: 'd-actions' }, h('button', { class: 'text-btn', onclick: () => saveBlob(new Blob([txt], { type: 'text/plain' }), vcFileName('txt').replace('.txt', ' chapters.txt')) }, 'Save as file'), h('button', { class: 'text-btn', onclick: closeModal }, 'Close'))));
+  }
+  return txt;
+}
+async function vcShowEnd(finish) {
+  const sh = VC.show; if (!sh) return;
+  if (finish && sh.rec) await vcSaveRecording();
+  else if (sh.rec) await sh.rec.stop();
+  clearInterval(sh.timer);
+  sh.clock.stop();
+  sh.onair?.close();
+  sh.bar.remove();
+  VC.show = null;
+  if (finish) { VC.bed?.stop(); VC.bed = null; if (sh.log.length) toast('Show ended. Chapters are in the clipboard.'), navigator.clipboard?.writeText(formatChapters(sh.log)).catch(() => {}); }
 }

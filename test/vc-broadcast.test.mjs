@@ -106,3 +106,18 @@ test('sleepTail fills the time and never repeats a track back to back', async ()
   for (let i = 2; i < tail.length; i++) assert.notEqual(tail[i].id, tail[i - 2].id);
   assert.deepEqual(sleepTail([], 100), []);
 });
+
+test('chapters: intro first at 0:00, jingles fold in, sleep is one chapter, hours when long', async () => {
+  const { formatChapters } = await import('../renderer/vc/show.js');
+  const log = [
+    { at: 0.4, kind: 'jingle', title: 'VC Jingle 01 Intro' },
+    { at: 50, kind: 'song', title: 'Priye', artist: 'Shanudrie' },
+    { at: 230, kind: 'song', title: 'Ru Ra', artist: 'Sanjula Himala' },
+    { at: 470, kind: 'jingle', title: 'Santa' },
+    { at: 515, kind: 'song', title: 'Seethala Naththale', artist: 'Thisara Weerasinghe' },
+    { at: 3700, kind: 'sleep', title: 'Snow Walk' }, { at: 3900, kind: 'sleep', title: 'Epiphany Night' },
+  ];
+  const txt = formatChapters(log).split('\n');
+  assert.deepEqual(txt, ['0:00:00 Intro', '0:00:50 Priye - Shanudrie', '0:03:50 Ru Ra - Sanjula Himala', '0:08:35 Seethala Naththale - Thisara Weerasinghe', '1:01:40 Winter Sleep']);
+  assert.equal(formatChapters([{ at: 3, kind: 'song', title: 'A' }, { at: 8, kind: 'song', title: 'B' }]), '00:00 B');
+});

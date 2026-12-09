@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased: VC Broadcast — the full show
+
+- **Broadcast bar.** While a VC broadcast plays, a small bar shows the show clock with
+  On-air screen, Record, Chapters and End show.
+- **On-air screen for OBS.** A full-window view with your background image (or the cover art),
+  slowly drifting, falling snow, the Vibes of Ceylon mark, the show title, now playing and up
+  next, fading between songs. Esc leaves it.
+- **Record the show.** Soncle records its own final mix (after the limiter) to an Opus/WebM file
+  that pauses when the music pauses, and saves the matching chapters file next to it.
+- **Chapters.** YouTube description timestamps as the show plays: "Intro" at 0:00, one line per
+  song (jingles fold into the next song), the sleep section as one chapter.
+- **Show structure.** A jingle with "outro", "sign off", "goodnight" or "closing" in its name
+  closes the songs, before the sleep section. At the very end the ambience fades and the
+  recording stops by itself.
+
 ## Unreleased: Import finds more songs
 
 - **Romanised Sinhala (and Tamil/Hindi) spellings match each other**: Priyawee · Priyawi,
