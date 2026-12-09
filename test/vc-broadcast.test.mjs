@@ -161,3 +161,23 @@ test('chapterList gives the same chapters as the text, for the file', async () =
   const c = chapterList([{ at: 0, kind: 'jingle' }, { at: 40, kind: 'song', title: 'A', artist: 'B' }, { at: 300, kind: 'sleep' }, { at: 500, kind: 'sleep' }]);
   assert.deepEqual(c, [{ at: 0, text: 'Intro' }, { at: 40, text: 'A - B' }, { at: 300, text: 'Winter Sleep' }]);
 });
+
+test('hybrid mp4: a recording stopped before its first fragment still gets its header written', async () => {
+  const { createHybridMp4, box } = await import('../renderer/vc/mp4.js');
+  const w = createHybridMp4();
+  const head = new Uint8Array([...box('ftyp', new Uint8Array(8)), ...box('moov', new Uint8Array(10))]);
+  assert.equal(w.push(head).length, 0);   // held back, waiting for a fragment
+  const rest = w.end();
+  assert.equal(rest.reduce((n, b) => n + b.length, 0), head.length);
+  assert.equal(w.finish({ durationSec: 1 }), null);   // nothing reserved, nothing to patch
+});
+
+test('a stopped ambience bed stays stopped', async () => {
+  const { createBed } = await import('../renderer/vc/broadcast.js');
+  const param = { value: 0, cancelScheduledValues() {}, setValueAtTime() {}, linearRampToValueAtTime() {} };
+  const ctx = { currentTime: 0, createGain: () => ({ gain: param, connect: (n) => n, disconnect() {} }) };
+  const bed = createBed(ctx, () => true);
+  bed.play(); assert.equal(bed.playing, true);
+  bed.stop(0.01); bed.play();
+  assert.equal(bed.playing, false);
+});

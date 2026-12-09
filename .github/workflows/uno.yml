@@ -25,4 +25,4 @@ jobs:
       - name: Build
         run: dotnet build uno/Soncle.sln -warnaserror
       - name: Test
-        run: dotnet test uno/Soncle.sln
+        run: dotnet test uno/Soncle.sln --blame-hang-timeout 5m   # a stuck test fails with its name instead of hanging the job

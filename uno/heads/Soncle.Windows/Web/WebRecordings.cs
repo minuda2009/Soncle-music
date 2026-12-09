@@ -19,7 +19,14 @@ internal sealed class WebRecordings : IDisposable
     private readonly object _gate = new();
     private int _next;
 
-    public static string Folder => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyVideos), "Soncle Broadcasts");
+    public static string Folder => Path.Combine(VideosFolder(), "Soncle Broadcasts");
+
+    // MyVideos can come back empty (a redirected or missing library): never fall into a relative path
+    private static string VideosFolder()
+    {
+        var v = Environment.GetFolderPath(Environment.SpecialFolder.MyVideos);
+        return string.IsNullOrEmpty(v) ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Videos") : v;
+    }
 
     public JsonNode Open(string name)
     {

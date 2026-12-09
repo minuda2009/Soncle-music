@@ -4436,16 +4436,16 @@ async function startBroadcast(it) {
   if (!(await vcPrepare([...pool, ...jingles]))) return;
   // a long pool is cut to the length asked for, dropping the songs that fit a calm show worst
   const songs = songsMin > 0 ? trimSet(pool, vcFeat, { targetSec: songsMin * 60 }) : pool;
-  const plan = planShow(songs, vcFeat, jingles, { minGap: S().vcMinGap ?? 3, maxGap: S().vcMaxGap ?? 7, arrange, pinEnds: false });
-  const tail = sleepTail(sleep, sleepMin * 60, { seed: Date.now() });
   // show structure: a jingle named "…outro / sign off / goodnight…" closes the songs, before the sleep section
   const outro = jingles.find((j) => VC_OUTRO.test(j.title || ''));
-  const body = plan.filter((p) => !(outro && p.track.id === outro.id));
-  P.queue = [...body.map((p) => ({ ...withQid(p.track), vcJingle: p.jingle })), ...(outro ? [{ ...withQid(outro), vcJingle: true, vcOutro: true }] : []), ...tail.map((t) => ({ ...withQid(t), vcSleep: true }))];
+  const spots = jingles.filter((j) => j !== outro);
+  const plan = planShow(songs, vcFeat, spots, { minGap: S().vcMinGap ?? 3, maxGap: S().vcMaxGap ?? 7, arrange, pinEnds: false });
+  const tail = sleepTail(sleep, sleepMin * 60, { seed: Date.now() });
+  P.queue = [...plan.map((p) => ({ ...withQid(p.track), vcJingle: p.jingle })), ...(outro ? [{ ...withQid(outro), vcJingle: true, vcOutro: true }] : []), ...tail.map((t) => ({ ...withQid(t), vcSleep: true }))];
   P.flow = null; P.original = null; P.shuffle = false; P.radioSeed = null;
   P.source = 'VC broadcast • ' + it.title;
   P.sourceKey = srcKey(it) || 'vc';
-  VC.active = { songs, jingles: jingles.filter((j) => j !== outro), queue: P.queue, ambience, arrange, title: it.title };
+  VC.active = { songs, jingles: spots, queue: P.queue, ambience, arrange, title: it.title };
   vcShowStart();
   if (songs.length < pool.length) console.info(`vc: trimmed ${pool.length} → ${songs.length} songs for ${songsMin} min`);
   updateNpFrom();
@@ -4591,18 +4591,25 @@ function vcShowStart() {
     h('button', { class: 'text-btn', onclick: () => vcChapters(true) }, 'Chapters'),
     h('button', { class: 'text-btn', onclick: () => vcShowEnd(true) }, 'End show'));
   document.body.append(bar);
-  VC.show = { clock, log: [], rec: null, onair: null, bar, time, recBtn, timer: null, ended: false };
-  VC.show.timer = setInterval(() => {
-    const sh = VC.show; if (!sh) return;
+  VC.show = { clock, log: [], rec: null, onair: null, bar, time, recBtn, timer: null, ending: false, doneAt: 0, warned: false };
+  const sh = VC.show;
+  sh.timer = setInterval(() => {
+    if (VC.show !== sh) return;
     time.textContent = formatTime(sh.clock.now);
-    if (sh.rec) { if (engine.paused) sh.rec.pause(); else sh.rec.resume(); }
-    // the very end: the last item finished and nothing plays → wrap up (fade the bed, stop recording)
-    const last = P.queue[P.queue.length - 1];
-    if (VC.active && last && P.current?.qid === last.qid && engine.duration && engine.duration - engine.currentTime < 8 && !sh.ending) {
-      sh.ending = true;
-      VC.bed?.stop();
-      setTimeout(() => { if (VC.show === sh) vcShowEnd(true); }, Math.max(1000, (engine.duration - engine.currentTime + 3) * 1000));
+    if (sh.rec) {
+      if (engine.paused) sh.rec.pause(); else sh.rec.resume();
+      if (sh.rec.error && !sh.warned) { sh.warned = true; toast('Recording problem: ' + sh.rec.error.message + '. What was recorded so far is kept.'); }
     }
+    // the very end: the ambience fades over the last song's final seconds; once it has finished
+    // (paused there, or the queue moved on) the show wraps up after a short tail
+    const last = P.queue[P.queue.length - 1];
+    const onLast = VC.active && last && P.current?.qid === last.qid;
+    if (onLast && !sh.ending && engine.duration && engine.duration - engine.currentTime < 8) {
+      sh.ending = true;
+      VC.bed?.stop(6); VC.bed = null; clearInterval(VC.tick);
+    }
+    if (sh.ending && !sh.doneAt && (!onLast || engine.duration - engine.currentTime < 0.5)) sh.doneAt = performance.now();
+    if (sh.doneAt && performance.now() - sh.doneAt > 3000) vcShowEnd(true);
   }, 500);
 }
 const formatTime = (s) => { s = Math.floor(s); const h_ = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60); return (h_ ? h_ + ':' + String(m).padStart(2, '0') : m) + ':' + String(s % 60).padStart(2, '0'); };
@@ -4658,21 +4665,27 @@ async function vcRecSink(ext) {
     close: async () => { await flush(); await api.recClose(f.id); return { path: f.path }; },
   };
 }
-async function vcSaveRecording() {
-  const sh = VC.show; if (!sh?.rec) return;
+async function vcSaveRecording(sh = VC.show) {
+  if (!sh?.rec) return;
   const rec = sh.rec; sh.rec = null;
   sh.recBtn.textContent = 'Record';
   sh.bar.querySelector('.rec-dot').hidden = true;
-  // chapters measured from where the recording started (show clock and recording both pause with the music)
+  // chapters measured from where the recording started (show clock and recording both pause with the music);
+  // the song already playing then is the first chapter, at 0:00
   const off = sh.recAt || 0;
-  const log = sh.log.filter((e) => e.at >= off - 1).map((e) => ({ ...e, at: Math.max(0, e.at - off) }));
+  let from = sh.log.findIndex((e) => e.at > off + 1);
+  if (from < 0) from = sh.log.length;
+  if (from > 0) from--;
+  let log = sh.log.slice(from).map((e) => ({ ...e, at: Math.max(0, e.at - off) }));
+  if (off > 1 && log[0]?.kind === 'jingle') log = log.slice(1);   // "Intro" only for a recording from the top
   const name = vcFileName(rec.ext);
   try {
     const res = await rec.stop({ chapters: chapterList(log).map((c) => ({ at: c.at, title: c.text })) });
     const txt = formatChapters(log);
+    if (res.error) toast(`The recording stopped early (${res.error.message}). What was recorded is kept${res.path ? ' in ' + res.path : ''}.`);
     if (res.path) {
       await api.recText?.(name.replace(/\.\w+$/, ' chapters.txt'), txt);
-      toast(`Saved to ${res.path} (${(res.size / 1048576).toFixed(0)} MB) with its chapters`, api.recReveal ? { label: 'Show', fn: () => api.recReveal(res.path) } : undefined);
+      if (!res.error) toast(`Saved to ${res.path} (${(res.size / 1048576).toFixed(0)} MB) with its chapters`, api.recReveal ? { label: 'Show', fn: () => api.recReveal(res.path) } : undefined);
     } else {
       saveBlob(res.blob, name);
       saveBlob(new Blob([txt], { type: 'text/plain' }), name.replace(/\.\w+$/, ' chapters.txt'));
@@ -4700,11 +4713,14 @@ function vcChapters(show) {
 }
 async function vcShowEnd(finish) {
   const sh = VC.show; if (!sh) return;
-  if (sh.rec) await vcSaveRecording();   // a recording is never thrown away, even when the show is left
+  VC.show = null;
   clearInterval(sh.timer);
   sh.clock.stop();
   sh.onair?.close();
   sh.bar.remove();
-  VC.show = null;
-  if (finish) { VC.bed?.stop(); VC.bed = null; if (sh.log.length) toast('Show ended. Chapters are in the clipboard.'), navigator.clipboard?.writeText(formatChapters(sh.log)).catch(() => {}); }
+  if (finish) {
+    VC.bed?.stop(3); VC.bed = null; clearInterval(VC.tick); VC.active = null;   // the show is over: no ambience comes back
+    if (sh.log.length) { navigator.clipboard?.writeText(formatChapters(sh.log)).catch(() => {}); toast('Show ended. Chapters are in the clipboard.'); }
+  }
+  if (sh.rec) await vcSaveRecording(sh);   // a recording is never thrown away, even when the show is left
 }

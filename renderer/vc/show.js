@@ -85,10 +85,13 @@ export function createRecorder(stream, { kbps = 256, open = null, slice = 2000 }
     };
   };
   const run = (fn) => { chain = chain.then(fn).catch((e) => { failed = failed || e; }); return chain; };
+  // the file couldn't be made: keep the recording in memory instead
+  const ensure = async () => { if (!sink) { try { sink = (open && (await open(ext))) || mem(); } catch { sink = mem(); } } };
   rec.ondataavailable = (e) => {
     if (!e.data?.size) return;
     run(async () => {
-      if (!sink) sink = (open && (await open(ext))) || mem();
+      if (failed) return;   // a write failed: what is on disk stays a playable (unfinished) file
+      await ensure();
       const b = new Uint8Array(await e.data.arrayBuffer());
       for (const piece of hybrid ? hybrid.push(b) : [b]) await sink.write(piece);
     });
@@ -107,13 +110,16 @@ export function createRecorder(stream, { kbps = 256, open = null, slice = 2000 }
       tick();
       if (rec.state !== 'inactive') await new Promise((resolve) => { rec.onstop = resolve; rec.stop(); });
       await run(async () => {
-        if (!sink) sink = (open && (await open(ext))) || mem();
+        await ensure();
+        if (failed) return;
+        for (const piece of hybrid ? hybrid.end() : []) await sink.write(piece);
         const fix = hybrid?.finish({ durationSec: active, chapters });
         if (fix) await sink.patch(fix.offset, fix.bytes);
       });
-      const res = await sink.close();
-      if (failed) throw failed;
-      return { ...res, ext, seconds: active, size: res.blob?.size ?? hybrid?.written ?? 0 };
+      await ensure();
+      let res = {};
+      try { res = await sink.close(); } catch (e) { failed = failed || e; }
+      return { ...res, ext, seconds: active, size: res.blob?.size ?? hybrid?.written ?? 0, error: failed };
     },
   };
 }
