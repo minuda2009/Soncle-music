@@ -388,6 +388,10 @@ const api = {
     desktopFailTimes.push(now);
     while (desktopFailTimes.length && now - desktopFailTimes[0] > 10 * 60e3) desktopFailTimes.shift();
     if (desktopFailTimes.length >= 3) desktopStreamsOff = true;
+    // "no supported source" is this machine's player refusing the proxy outright: it does it for every
+    // song, so stop using the proxy now. Retrying it per song broke crossfades: the next song's deck
+    // failed 10 s before the end and playback jumped to it with a hard cut.
+    if (err?.name === 'NotSupportedError') desktopStreamsOff = true;
     const why = err ? ` (player: ${err.name || 'Error'}: ${err.message || err})` : '';
     try {
       const r = await fetch(nativeStreamUrl(t.id, false), { headers: { Range: 'bytes=0-1' } });

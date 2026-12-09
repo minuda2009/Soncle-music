@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased: Soncle Preview for Windows — crossfades are smooth again
+
+- **No more hard cut 10 seconds before the end of a song.** When the player refuses the app's
+  stream proxy outright ("no supported source"), Soncle stops using the proxy for the session again,
+  as before. Retrying it for every song made each crossfade fail when the next song started, so
+  playback jumped to it with a loud cut.
+
 ## Unreleased: Soncle Preview for Windows — local files play from memory
 
 - **Local files and jingles play on Windows.** The Windows app's player wouldn't load local files
