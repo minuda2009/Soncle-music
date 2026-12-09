@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased: VC Broadcast — cut to length, sleep section
+
+- **Cut a big playlist to the length you want.** The broadcast dialog asks how many minutes of songs;
+  after measuring, Soncle drops the songs that fit a calm show worst until it fits: the same song
+  twice (cover and original), live takes, the liveliest songs, a fourth song or more by one artist,
+  songs it couldn't measure. Seasonal songs (cold, mist, winter, Christmas) are kept longer.
+- **Sleep section.** Tracks in a local playlist with "Sleep" in its name play on after the songs for
+  the minutes you choose, shuffled, each coming back here and there but never twice in a row.
+
 ## Unreleased: VC Broadcast — measured first, nothing pinned; Windows songs play from memory
 
 - **Every song is measured before a broadcast starts.** A "Getting the broadcast ready" step measures

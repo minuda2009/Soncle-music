@@ -82,3 +82,27 @@ test('pinEnds: false lets the arrangement choose the opener and closer', () => {
   assert.equal(new Set(order).size, 12);
   assert.notEqual(order[0], 's200', 'a loud song no longer opens just because it was first');
 });
+
+test('trimSet drops repeats, live takes and lively songs first; keeps seasonal ones', async () => {
+  const { trimSet } = await import('../renderer/vc/broadcast.js');
+  const mk = (id, title, energy, artist = 'A' + id) => ({ id, title, duration: 240, artists: [{ name: artist }], _e: energy });
+  const pool = [
+    mk('a', 'Priye', 0.4), mk('b', 'Priye (Cover)', 0.4), mk('c', 'Surakeemata - live', 0.4),
+    mk('d', 'Party Song', 0.9), mk('e', 'Seethala Pinne', 0.7), mk('f', 'Sandakada', 0.35), mk('g', 'Kohe Ho Ma', 0.45),
+  ];
+  const f = (id) => ({ energy: pool.find((t) => t.id === id)._e });
+  const kept = trimSet(pool, f, { targetSec: 4 * 240 }).map((t) => t.id);
+  assert.equal(kept.length, 4);
+  for (const gone of ['b', 'c', 'd']) assert.ok(!kept.includes(gone), gone + ' should go');
+  assert.ok(kept.includes('e'), 'seasonal song kept even though livelier');
+});
+
+test('sleepTail fills the time and never repeats a track back to back', async () => {
+  const { sleepTail } = await import('../renderer/vc/broadcast.js');
+  const sl = ['s1', 's2', 's3', 's4'].map((id) => ({ id, duration: 300 }));
+  const tail = sleepTail(sl, 3600);
+  assert.ok(tail.reduce((a, t) => a + t.duration, 0) >= 3600);
+  for (let i = 1; i < tail.length; i++) assert.notEqual(tail[i].id, tail[i - 1].id);
+  for (let i = 2; i < tail.length; i++) assert.notEqual(tail[i].id, tail[i - 2].id);
+  assert.deepEqual(sleepTail([], 100), []);
+});

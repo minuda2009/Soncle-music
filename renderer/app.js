@@ -3,7 +3,7 @@ import { icon, setIcon, hasIcon } from './icons.js';
 import { Engine, EQ_BANDS, EQ_PRESETS, PRESET_PREAMP } from './engine.js';
 import { classifyOutput, androidOutputLabel, DEVICE_INFO } from './devices.js';
 import { planFlow, transition, featLabel, contextFor, flowCoverage, analysisOrder, afterFailure, pickNext } from './flow/flow.js';
-import { planShow, parseChosicCsv, matchChosic, createBed } from './vc/broadcast.js';
+import { planShow, parseChosicCsv, matchChosic, createBed, trimSet, sleepTail } from './vc/broadcast.js';
 import { parseLrc } from './lrc.js';
 import { hexToHsl, themeVars, dominantHue } from './palette.js';
 import { sample as sampleAudio, SR as SAMPLE_RATE } from './flow/sampler.js';
@@ -4424,25 +4424,30 @@ const VC = { active: null, bed: null, chosic: new Map(), replanT: null, tick: nu
 const vcFeat = (id) => VC.chosic.get(id) || featRanked(id);
 const vcList = (re) => DB.playlists.find((p) => re.test(p.name))?.tracks || [];
 async function startBroadcast(it) {
-  const songs = (await tracksFor(it)).filter((t) => t?.id);
-  if (songs.length < 2) return toast('A broadcast needs at least two songs');
-  const jingles = vcList(/jingle/i), ambience = vcList(/ambien|fireplace|bed/i);
-  const arrange = await vcAskArrange(songs.length);
-  if (arrange == null) return;
-  await loadFeats([...songs, ...jingles].map((t) => t.id));
-  if (!(await vcPrepare([...songs, ...jingles]))) return;
+  const pool = (await tracksFor(it)).filter((t) => t?.id);
+  if (pool.length < 2) return toast('A broadcast needs at least two songs');
+  const jingles = vcList(/jingle/i), ambience = vcList(/ambien|fireplace|bed/i), sleep = vcList(/sleep/i);
+  const ask = await vcAskArrange(pool, sleep);
+  if (ask == null) return;
+  const { arrange, songsMin, sleepMin } = ask;
+  await loadFeats([...pool, ...jingles, ...sleep].map((t) => t.id));
+  if (!(await vcPrepare([...pool, ...jingles]))) return;
+  // a long pool is cut to the length asked for, dropping the songs that fit a calm show worst
+  const songs = songsMin > 0 ? trimSet(pool, vcFeat, { targetSec: songsMin * 60 }) : pool;
   const plan = planShow(songs, vcFeat, jingles, { minGap: S().vcMinGap ?? 3, maxGap: S().vcMaxGap ?? 7, arrange, pinEnds: false });
-  P.queue = plan.map((p) => ({ ...withQid(p.track), vcJingle: p.jingle }));
+  const tail = sleepTail(sleep, sleepMin * 60, { seed: Date.now() });
+  P.queue = [...plan.map((p) => ({ ...withQid(p.track), vcJingle: p.jingle })), ...tail.map((t) => ({ ...withQid(t), vcSleep: true }))];
   P.flow = null; P.original = null; P.shuffle = false; P.radioSeed = null;
   P.source = 'VC broadcast • ' + it.title;
   P.sourceKey = srcKey(it) || 'vc';
   VC.active = { songs, jingles, queue: P.queue, ambience, arrange };
+  if (songs.length < pool.length) console.info(`vc: trimmed ${pool.length} → ${songs.length} songs for ${songsMin} min`);
   updateNpFrom();
   playAt(0);
   updateModeButtons();
   ensureFeatures([...songs, ...jingles], { front: true });
   const n = plan.filter((p) => p.jingle).length;
-  toast(`VC broadcast: ${songs.length} songs, ${n} jingle${n === 1 ? '' : 's'}${jingles.length ? '' : ' (make a local playlist named "VC Jingles" to add them)'}${ambience.length ? ', ambience on' : ''}`);
+  toast(`VC broadcast: ${songs.length}${songs.length < pool.length ? ` of ${pool.length}` : ''} songs, ${n} jingle${n === 1 ? '' : 's'}${tail.length ? `, ${Math.round(sleepMin)} min sleep section` : ''}${jingles.length ? '' : ' (make a local playlist named "VC Jingles" to add them)'}${ambience.length ? ', ambience on' : ''}`);
 }
 // Before a show: measure every song (tempo, key, energy; loudness of local files) so the order and the
 // levels are right from the first song. Runs in the background queue; "Start now" skips the wait.
@@ -4494,11 +4499,22 @@ async function measureLufs(t) {
   return L(rel.reduce((a, b) => a + b, 0) / rel.length);
 }
 // Ask once per start: arrange for the best flow, or keep the playlist's own order (jingles go in either way)
-function vcAskArrange(n) {
+function vcAskArrange(pool, sleep) {
+  const mins = Math.round(pool.reduce((x, t) => x + (t.duration || 210), 0) / 60);
+  const songsIn = h('input', { class: 'input', style: 'width:84px', type: 'number', min: '0', step: '10', value: String(Math.min(mins, S().vcSongsMin ?? 150)) });
+  const sleepIn = h('input', { class: 'input', style: 'width:84px', type: 'number', min: '0', step: '15', value: String(sleep.length ? (S().vcSleepMin ?? 60) : 0), disabled: !sleep.length });
   return new Promise((resolve) => {
-    const done = (v) => { closeModal(); resolve(v); };
+    const done = (arrange) => {
+      closeModal();
+      if (arrange == null) return resolve(null);
+      const songsMin = Math.max(0, +songsIn.value || 0), sleepMin = sleep.length ? Math.max(0, +sleepIn.value || 0) : 0;
+      setSetting('vcSongsMin', songsMin); if (sleep.length) setSetting('vcSleepMin', sleepMin);
+      resolve({ arrange, songsMin: songsMin >= mins ? 0 : songsMin, sleepMin });
+    };
     modal(h('div', { class: 'dialog' }, h('h3', null, 'Play as VC broadcast'),
-      h('p', null, `Re-arrange the ${n} songs for the best flow? Soncle measures every song first, then orders them by tempo, key and energy: gentle start, warm peak, calm finish. Jingles are added either way.`),
+      h('p', null, `${pool.length} songs, about ${mins} min. Soncle measures every song first. Re-arrange orders them by tempo, key and energy: gentle start, warm peak, calm finish. Jingles are added either way.`),
+      h('label', { class: 'd-field', style: 'display:flex;gap:10px;align-items:center;justify-content:space-between;margin:10px 0' }, 'Songs (minutes) — a longer playlist is cut to this, dropping repeats, live takes and the liveliest songs first ', songsIn),
+      h('label', { class: 'd-field', style: 'display:flex;gap:10px;align-items:center;justify-content:space-between;margin:10px 0' }, sleep.length ? `Sleep section after the songs (minutes) — from your "Sleep" playlist (${sleep.length} tracks) ` : 'Sleep section: make a local playlist with "Sleep" in its name to add one ', sleepIn),
       h('div', { class: 'd-actions' },
         h('button', { class: 'text-btn', onclick: () => done(null) }, 'Cancel'),
         h('button', { class: 'text-btn', onclick: () => done(false) }, 'Keep my order'),
@@ -4511,6 +4527,9 @@ function vcReplan() {
   if (!A || P.queue !== A.queue) return;
   const nearEnd = engine.xfading || P.xfPending || (engine.duration && engine.duration - engine.currentTime < 35);
   const keep = Math.min(P.queue.length, P.idx + (nearEnd ? 2 : 1));
+  const sleepAt = P.queue.findIndex((t) => t.vcSleep);
+  if (sleepAt >= 0 && P.idx + 1 >= sleepAt) return;   // the songs are over; the sleep section plays as built
+  const tailSleep = sleepAt >= 0 ? P.queue.slice(sleepAt) : [];
   const fixed = P.queue.slice(0, keep);
   const played = new Set(fixed.map((t) => t.id));
   const rest = A.songs.filter((t) => !played.has(t.id));
@@ -4520,7 +4539,7 @@ function vcReplan() {
   if (!anchor) anchor = rest.shift();   // the last fixed item is a jingle: the next song leads
   else if (!rest.length) return;
   const plan = planShow([anchor, ...rest], vcFeat, A.jingles, { minGap: S().vcMinGap ?? 3, maxGap: S().vcMaxGap ?? 7, noOpener: true, since, arrange: A.arrange, pinEnds: 'first' }).slice(fixed.includes(anchor) ? 1 : 0);
-  P.queue.splice(keep, P.queue.length - keep, ...plan.map((p) => ({ ...withQid(p.track), vcJingle: p.jingle })));
+  P.queue.splice(keep, P.queue.length - keep, ...plan.map((p) => ({ ...withQid(p.track), vcJingle: p.jingle })), ...tailSleep);
   queueChanged();
 }
 function vcOnTrack(t) {
