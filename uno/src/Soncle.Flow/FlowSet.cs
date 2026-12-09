@@ -13,7 +13,7 @@ public static partial class FlowMath
     /// Whole-set polish for curated playlists (port of <c>refineSet</c> in flow.js). PlanFlow is greedy,
     /// so songs it passes over pile up at the end; this scores the entire order at once (every seam, the
     /// energy arc, themes, artist runs, eras, live takes) and swaps songs, or reverses runs, while that
-    /// total improves. The first and last track stay put.
+    /// total improves. The first and last track stay put unless PinFirst / PinLast is false.
     /// </summary>
     public static List<FlowTrack> RefineSet(IReadOnlyList<FlowTrack> order, Func<string, FlowFeatures?> feat, FlowOptions? o = null)
     {
@@ -63,13 +63,14 @@ public static partial class FlowMath
             return c;
         }
         var p = Enumerable.Range(0, n).ToArray();
+        int lo = o.PinFirst ? 1 : 0, hi = o.PinLast ? n - 1 : n;   // movable: [lo, hi)
         var best = Cost(p);
         var improved = true;
         for (var pass = 0; improved && pass < 30; pass++)
         {
             improved = false;
-            for (var a = 1; a < n - 1; a++)
-                for (var b = a + 1; b < n - 1; b++)
+            for (var a = lo; a < hi; a++)
+                for (var b = a + 1; b < hi; b++)
                 {
                     (p[a], p[b]) = (p[b], p[a]);
                     var c = Cost(p);
@@ -77,8 +78,8 @@ public static partial class FlowMath
                     else (p[a], p[b]) = (p[b], p[a]);
                 }
             // 2-opt: reversing a run fixes a ramp that goes the wrong way, which single swaps can't
-            for (var a = 1; a < n - 2; a++)
-                for (var b = a + 2; b < n - 1; b++)
+            for (var a = lo; a < hi - 1; a++)
+                for (var b = a + 2; b < hi; b++)
                 {
                     var q = (int[])p.Clone();
                     Array.Reverse(q, a, b - a + 1);

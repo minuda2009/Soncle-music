@@ -179,7 +179,24 @@ let desktopStreamsOff = false;   // Windows preview: set once the host's stream 
 // went through the slower in-page path (slow starts, stalls). Now only that song falls back; the
 // proxy is switched off only after 3 failures within 10 minutes.
 const desktopFallbackIds = new Set();
-const localBlobs = new Map();   // Windows preview: id → blob URL of a local file (a few kept for crossfades and jingles)
+const songBlobs = new Map();   // Windows preview: id → Promise<blob URL> (current, next, jingles…)
+function dropBlob(id) { const p = songBlobs.get(id); songBlobs.delete(id); p?.then((u) => URL.revokeObjectURL(u)).catch(() => {}); }
+// read a whole file from the host piece by piece (it answers ranges in pieces) into one blob
+async function wholeBlob(url) {
+  const parts = []; let pos = 0, total = null, type = '';
+  while (total == null || pos < total) {
+    const r = await fetch(url, { headers: { Range: `bytes=${pos}-` } });
+    if (r.status !== 200 && r.status !== 206) throw new Error(`HTTP ${r.status} ${r.statusText}`);
+    type = r.headers.get('content-type') || type;
+    const buf = await r.arrayBuffer();
+    if (!buf.byteLength) break;
+    parts.push(buf);
+    if (r.status === 200) total = pos + buf.byteLength;
+    else { const m = /\/(\d+)\s*$/.exec(r.headers.get('content-range') || ''); total = m ? +m[1] : pos + buf.byteLength; }
+    pos += buf.byteLength;
+  }
+  return URL.createObjectURL(new Blob(parts, { type }));
+}
 const desktopFailTimes = [];
 function nativeStreamUrl(id, force) {
   let key = keyFor.get(id);
@@ -369,16 +386,18 @@ const api = {
   // Windows preview: the host's stream proxy failed for this song. Note why in the host's log,
   // then play through the in-page path (as the phone's web build does) from now on.
   // Windows preview: the player refused a song (local files have no fallback); note why in the host's log
-  // local files as blob URLs: fetch() reads the host's file server, the media element doesn't (see app.js playSrc)
-  localBlobSrc: DESKTOP ? async (t) => {
-    const hit = localBlobs.get(t.id);
-    if (hit) return hit;
-    const r = await fetch(`https://host.soncle.local/_soncle/local/${t.id}`);
-    if (!r.ok) throw new Error(`local file: HTTP ${r.status} ${r.statusText}`);
-    const url = URL.createObjectURL(await r.blob());
-    localBlobs.set(t.id, url);
-    while (localBlobs.size > 6) { const [k, u] = localBlobs.entries().next().value; localBlobs.delete(k); URL.revokeObjectURL(u); }
-    return url;
+  // Windows preview: songs (local files and streams) play from an in-memory copy (blob URL). The
+  // media element here refuses the host's answers while fetch() reads them fine, and a fully loaded
+  // song can't stall halfway. The next song is loaded while the current one plays (app.js).
+  blobSrc: DESKTOP ? (t, { fresh = false } = {}) => {
+    if (fresh) dropBlob(t.id);
+    if (!songBlobs.has(t.id)) {
+      const url = /^lc_[0-9a-f]{16}$/.test(t.id) ? `https://host.soncle.local/_soncle/local/${t.id}` : nativeStreamUrl(t.id, fresh);
+      const p = wholeBlob(url).catch((e) => { songBlobs.delete(t.id); throw e; });
+      songBlobs.set(t.id, p);
+      while (songBlobs.size > 8) dropBlob(songBlobs.keys().next().value);
+    }
+    return songBlobs.get(t.id);
   } : undefined,
   playerError: DESKTOP ? (t, err) => hostPost({ type: 'log', text: `player refused ${t?.id}: ${err?.name || 'Error'}: ${err?.message || err} src=${t?.id && /^lc_/.test(t.id) ? 'local' : 'stream'}` }) : undefined,
   srcFallback: DESKTOP ? async (t, err) => {

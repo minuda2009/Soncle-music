@@ -30,7 +30,7 @@ export function curation(o = {}) {
  * @param songs   tracks in the user's order (first and last stay put)
  * @param feat    id → { bpm, camelot, energy } | null
  * @param jingles jingle tracks; one whose title says "intro" opens the show
- * @param o       { minGap = 3, maxGap = 7, arrange = true, curate = true, arc = 'soft'|'descent'|'plateau'|fn, themes, noOpener, since = songs already played since the last jingle }
+ * @param o       { minGap = 3, maxGap = 7, arrange = true, pinEnds = true, curate = true, arc = 'soft'|'descent'|'plateau'|fn, themes, noOpener, since = songs already played since the last jingle }
  * @returns [{ track, jingle: bool }]
  */
 export function planShow(songs, feat, jingles = [], o = {}) {
@@ -38,10 +38,24 @@ export function planShow(songs, feat, jingles = [], o = {}) {
   songs = songs.filter((t) => t?.id);
   let order = songs;
   if (o.arrange !== false && songs.length > 3) {
-    const first = songs[0], last = songs[songs.length - 1];
     const cur = o.curate === false ? {} : curation(o);
-    order = [first, ...planFlow(first, songs.slice(1, -1), feat, { lookahead: true, ...cur }).map((x) => x.track), last];
-    if (o.curate !== false) order = refineSet(order, feat, cur);
+    if (o.pinEnds === 'first') {
+      // re-planning mid-show: the song playing now leads, the closer is free
+      const first = songs[0];
+      order = [first, ...planFlow(first, songs.slice(1), feat, { lookahead: true, ...cur }).map((x) => x.track)];
+      if (o.curate !== false) order = refineSet(order, feat, { ...cur, pinLast: false });
+    } else if (o.pinEnds === false) {
+      // nothing pinned: open with the song that best fits the start of the arc, let the polish pick the rest
+      const start = cur.arc ? cur.arc(0) : 0.4;
+      const fit = (t) => { const e = feat(t.id)?.energy; return e == null ? 9 : Math.abs(e - start); };
+      const first = songs.reduce((a, b) => (fit(b) < fit(a) ? b : a), songs[0]);
+      order = [first, ...planFlow(first, songs.filter((t) => t !== first), feat, { lookahead: true, ...cur }).map((x) => x.track)];
+      if (o.curate !== false) order = refineSet(order, feat, { ...cur, pinFirst: false, pinLast: false });
+    } else {
+      const first = songs[0], last = songs[songs.length - 1];
+      order = [first, ...planFlow(first, songs.slice(1, -1), feat, { lookahead: true, ...cur }).map((x) => x.track), last];
+      if (o.curate !== false) order = refineSet(order, feat, cur);
+    }
   }
   const out = [];
   const opener = o.noOpener ? null : jingles.find(isOpener);

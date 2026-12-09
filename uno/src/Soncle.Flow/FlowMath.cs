@@ -41,6 +41,9 @@ public sealed record FlowOptions
     public Func<FlowTrack, int>? EraOf { get; init; }
     /// <summary>Curated sets: push live takes (applause, spoken intros) to the end.</summary>
     public bool AvoidLive { get; init; }
+    /// <summary>RefineSet: keep the first / last track where it is (default true).</summary>
+    public bool PinFirst { get; init; } = true;
+    public bool PinLast { get; init; } = true;
 }
 
 /// <summary>One planned step: the chosen track and the transition score/confidence.</summary>

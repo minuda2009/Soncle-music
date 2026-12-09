@@ -228,7 +228,8 @@ export function featLabel(f) {
  * Whole-set polish for curated playlists. planFlow is greedy (each step takes the best next song), so
  * the songs it passes over pile up at the end. This scores the entire order at once (every seam, the
  * energy arc, themes, artist runs, eras, live takes) and swaps songs while that total improves.
- * `order[0]` and `order[order.length - 1]` stay put. Same options as planFlow (arc, themes, eraOf, avoidLive).
+ * `order[0]` and `order[order.length - 1]` stay put unless `pinFirst` / `pinLast` is false.
+ * Same options as planFlow (arc, themes, eraOf, avoidLive).
  */
 export function refineSet(order, feat, o = {}) {
   const n = order.length;
@@ -265,15 +266,16 @@ export function refineSet(order, feat, o = {}) {
     return c;
   };
   let p = order.map((_, i) => i), best = cost(p);
+  const lo = o.pinFirst === false ? 0 : 1, hi = o.pinLast === false ? n : n - 1;   // movable: [lo, hi)
   for (let pass = 0, improved = true; improved && pass < 30; pass++) {
     improved = false;
-    for (let a = 1; a < n - 1; a++) for (let b = a + 1; b < n - 1; b++) {
+    for (let a = lo; a < hi; a++) for (let b = a + 1; b < hi; b++) {
       [p[a], p[b]] = [p[b], p[a]];
       const c = cost(p);
       if (c < best - 1e-9) { best = c; improved = true; } else [p[a], p[b]] = [p[b], p[a]];
     }
     // 2-opt: reversing a run fixes a ramp that goes the wrong way, which single swaps can't
-    for (let a = 1; a < n - 2; a++) for (let b = a + 2; b < n - 1; b++) {
+    for (let a = lo; a < hi - 1; a++) for (let b = a + 2; b < hi; b++) {
       const q = [...p.slice(0, a), ...p.slice(a, b + 1).reverse(), ...p.slice(b + 1)];
       const c = cost(q);
       if (c < best - 1e-9) { best = c; p = q; improved = true; }
