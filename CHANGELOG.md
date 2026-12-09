@@ -1,5 +1,24 @@
 # Changelog
 
+## Unreleased: VC Broadcast — the full show
+
+- **Broadcast bar.** While a VC broadcast plays, a small bar shows the show clock with
+  On-air screen, Record, Chapters and End show.
+- **On-air screen for OBS.** A full-window view with your background image (or the cover art),
+  slowly drifting, falling snow, the Vibes of Ceylon mark, the show title, now playing and up
+  next, fading between songs. Esc leaves it.
+- **Record the show, as a hybrid MP4** (like OBS's Hybrid MP4). Soncle records its own final mix
+  (after the limiter) as AAC 256 kbps in MP4. In the Windows app it goes straight to
+  `Videos\Soncle Broadcasts` as it records, saved every two seconds, so a crash or power cut keeps
+  everything up to that moment and the file still plays. When you stop, the file gets its full
+  length and the chapters built in (VLC, mpv and MPC-HC show them), plus a chapters `.txt` for the
+  YouTube description next to it. The recording pauses with the music, and leaving the show
+  saves it instead of throwing it away. Where MP4 recording isn't available it falls back to WebM.
+- **Chapters.** YouTube description timestamps as the show plays: "Intro" at 0:00, one line per
+  song (jingles fold into the next song), the sleep section as one chapter.
+- **Show structure.** A jingle with "outro", "sign off", "goodnight" or "closing" in its name
+  closes the songs, before the sleep section. At the very end the ambience fades and the
+  recording stops by itself.
 ## Unreleased: Soncle Preview for Windows — tray and media keys work
 
 - **Play, Pause, Next and Previous in the tray menu work**, and the menu shows Play or Pause to

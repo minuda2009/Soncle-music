@@ -61,6 +61,7 @@ internal sealed partial class WebShell : IDisposable
     private readonly Window _window;
     private readonly BotGuardPageFactory _botGuardFactory;
     private IBotGuardPage? _botGuard;
+    private readonly WebRecordings _recordings = new();
     private WebMediaSession? _media;
     private WebLocalFiles? _local;
     private readonly WebStreams _streams;
@@ -945,6 +946,28 @@ internal sealed partial class WebShell : IDisposable
                     _botGuard = null;
                     data = new JsonObject();
                     break;
+                // VC Broadcast show recordings (WebRecordings.cs)
+                case "recOpen":
+                    data = _recordings.Open(Arg("name"));
+                    break;
+                case "recWrite":
+                    _recordings.Write(WebRecordings.IntArg(args, "id"), Arg("data"));
+                    data = new JsonObject();
+                    break;
+                case "recPatch":
+                    _recordings.Patch(WebRecordings.IntArg(args, "id"), WebRecordings.LongArg(args, "offset"), Arg("data"));
+                    data = new JsonObject();
+                    break;
+                case "recClose":
+                    _recordings.Close(WebRecordings.IntArg(args, "id"));
+                    data = new JsonObject();
+                    break;
+                case "recText":
+                    data = _recordings.Text(Arg("name"), Arg("text"));
+                    break;
+                case "recReveal":
+                    data = JsonValue.Create(_recordings.Reveal(Arg("path")));
+                    break;
                 default:
                     throw new NotSupportedException($"{method} isn't in the Windows app yet");
             }
@@ -1131,6 +1154,7 @@ internal sealed partial class WebShell : IDisposable
         if (_disposed) return;
         _disposed = true;
         _botGuard?.Dispose();
+        _recordings.Dispose();
         _media?.Dispose();
         try { _local?.Flush(); } catch { /* best effort */ }
         _http.Dispose();

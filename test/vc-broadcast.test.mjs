@@ -106,3 +106,58 @@ test('sleepTail fills the time and never repeats a track back to back', async ()
   for (let i = 2; i < tail.length; i++) assert.notEqual(tail[i].id, tail[i - 2].id);
   assert.deepEqual(sleepTail([], 100), []);
 });
+
+test('chapters: intro first at 0:00, jingles fold in, sleep is one chapter, hours when long', async () => {
+  const { formatChapters } = await import('../renderer/vc/show.js');
+  const log = [
+    { at: 0.4, kind: 'jingle', title: 'VC Jingle 01 Intro' },
+    { at: 50, kind: 'song', title: 'Priye', artist: 'Shanudrie' },
+    { at: 230, kind: 'song', title: 'Ru Ra', artist: 'Sanjula Himala' },
+    { at: 470, kind: 'jingle', title: 'Santa' },
+    { at: 515, kind: 'song', title: 'Seethala Naththale', artist: 'Thisara Weerasinghe' },
+    { at: 3700, kind: 'sleep', title: 'Snow Walk' }, { at: 3900, kind: 'sleep', title: 'Epiphany Night' },
+  ];
+  const txt = formatChapters(log).split('\n');
+  assert.deepEqual(txt, ['0:00:00 Intro', '0:00:50 Priye - Shanudrie', '0:03:50 Ru Ra - Sanjula Himala', '0:08:35 Seethala Naththale - Thisara Weerasinghe', '1:01:40 Winter Sleep']);
+  assert.equal(formatChapters([{ at: 3, kind: 'song', title: 'A' }, { at: 8, kind: 'song', title: 'B' }]), '00:00 B');
+});
+
+test('hybrid mp4: reserves room after moov, drops mfra, finishes the header in place with duration and chapters', async () => {
+  const { createHybridMp4, box, children } = await import('../renderer/vc/mp4.js');
+  const full = (t, f, ...p) => box(t, new Uint8Array([0, f >> 16 & 255, f >> 8 & 255, f & 255]), ...p);
+  const mvhd = full('mvhd', 0, new Uint8Array(8), new Uint8Array([0, 0, 3, 232]), new Uint8Array(84));
+  const moov = box('moov', mvhd, box('trak', new Uint8Array(20)), box('mvex', full('trex', 0, new Uint8Array(20))));
+  const frag = (n, flags = 0x020000) => [box('moof', full('mfhd', 0, new Uint8Array(4)), box('traf', full('tfhd', flags, new Uint8Array(4)))), box('mdat', new Uint8Array(n).fill(7))];
+  const join = (bs) => { const a = new Uint8Array(bs.reduce((n, b) => n + b.length, 0)); let o = 0; for (const b of bs) { a.set(b, o); o += b.length; } return a; };
+  const ftyp = box('ftyp', new TextEncoder().encode('isomiso6'));
+  const src = join([ftyp, moov, ...frag(1000), ...frag(500), box('mfra', new Uint8Array(30))]);
+  const w = createHybridMp4({ reserve: 4096 });
+  const pieces = [];
+  for (let i = 0; i < src.length; i += 37) pieces.push(...w.push(src.slice(i, i + 37)));   // boxes split across chunks
+  const disk = join(pieces);
+  assert.deepEqual(children(disk).map((c) => c.type), ['ftyp', 'moov', 'free', 'moof', 'mdat', 'moof', 'mdat']);
+  const fix = w.finish({ durationSec: 90, chapters: [{ at: 0, title: 'Intro' }, { at: 50, title: 'සීතල' }] });
+  assert.equal(fix.offset, ftyp.length);
+  assert.equal(fix.bytes.length, moov.length + 4096);   // exactly the old header plus the reserved room
+  disk.set(fix.bytes, fix.offset);
+  const top = children(disk);
+  assert.deepEqual(top.map((c) => c.type), ['ftyp', 'moov', 'free', 'moof', 'mdat', 'moof', 'mdat']);
+  const m = top[1], kids = children(disk, m.body, m.end);
+  const mv = kids.find((k) => k.type === 'mvhd');
+  assert.equal(new DataView(disk.buffer, mv.start + 24, 4).getUint32(0), 90000);
+  const udta = kids.find((k) => k.type === 'udta');
+  const ch = children(disk, udta.body, udta.end)[0];
+  assert.equal(ch.type, 'chpl');
+  assert.equal(disk[ch.body + 8], 2);
+  // an absolute base-data-offset can't be moved: nothing reserved, nothing patched
+  const w2 = createHybridMp4({ reserve: 4096 });
+  const out2 = join(w2.push(join([ftyp, moov, ...frag(10, 1)])));
+  assert.equal(out2.length, ftyp.length + moov.length + frag(10, 1).reduce((n, b) => n + b.length, 0));
+  assert.equal(w2.finish({ durationSec: 1 }), null);
+});
+
+test('chapterList gives the same chapters as the text, for the file', async () => {
+  const { chapterList } = await import('../renderer/vc/show.js');
+  const c = chapterList([{ at: 0, kind: 'jingle' }, { at: 40, kind: 'song', title: 'A', artist: 'B' }, { at: 300, kind: 'sleep' }, { at: 500, kind: 'sleep' }]);
+  assert.deepEqual(c, [{ at: 0, text: 'Intro' }, { at: 40, text: 'A - B' }, { at: 300, text: 'Winter Sleep' }]);
+});
