@@ -120,6 +120,13 @@ export function createHybridMp4({ reserve = RESERVE } = {}) {
       head = null;
       return out([before, ...(room ? [free(room)] : []), ...walk(after)]);
     },
+    /** Anything still held back (a recording stopped before its first fragment). */
+    end() {
+      if (ready || !head?.length) return [];
+      ready = true;
+      const b = head; head = null;
+      return out([b]);
+    },
     finish({ durationSec = 0, chapters = [] } = {}) {
       if (!room || !moov) return null;
       const space = moov.length + room;

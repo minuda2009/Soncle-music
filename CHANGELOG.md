@@ -1,5 +1,22 @@
 # Changelog
 
+## Unreleased: VC Broadcast — fixes from a bug check
+
+- The ambience now really fades out at the end of a show. Before, it faded and then came back
+  up for a moment and cut off.
+- Ending a show and starting a new one straight away no longer loses the new show's bar and clock.
+- The show wraps up when the last song has actually finished, even if you pause near the end.
+- After "End show" the ambience doesn't start again if you keep playing the same queue.
+- An outro jingle is kept for the end of the show only; it could also be placed mid-show and
+  leave a gap there.
+- A recording started in the middle of a song now has that song as its first chapter
+  (it was missing, and a mid-show jingle could be named "Intro").
+- A very short recording (under two seconds) is no longer empty.
+- If the recordings folder can't be written, the recording is kept in memory and saved as a
+  download instead of failing at the end; a write error mid-show is shown at once and what was
+  recorded stays playable.
+- CI: a stuck C# test now fails after 5 minutes with its name instead of hanging the job.
+
 ## Unreleased: VC Broadcast — the full show
 
 - **Broadcast bar.** While a VC broadcast plays, a small bar shows the show clock with

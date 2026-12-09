@@ -171,7 +171,7 @@ export function createBed(ctx, connect, { level = 0.12, jingleDip = 0.45 } = {})
   const gain = ctx.createGain(); gain.gain.value = 0;
   connect(gain);
   const els = [];
-  let on = false, dip = 1;
+  let on = false, dip = 1, stopped = false;
   const target = () => (on ? level * dip : 0);
   const ramp = (s = 1.5) => { const g = gain.gain, t = ctx.currentTime; g.cancelScheduledValues(t); g.setValueAtTime(g.value, t); g.linearRampToValueAtTime(target(), t + s); };
   return {
@@ -184,11 +184,11 @@ export function createBed(ctx, connect, { level = 0.12, jingleDip = 0.45 } = {})
         els.push(el);
       }
     },
-    play() { on = true; for (const e of els) e.play().catch(() => {}); ramp(2); },
+    play() { if (stopped) return; on = true; for (const e of els) e.play().catch(() => {}); ramp(2); },
     pause() { on = false; ramp(0.6); setTimeout(() => { if (!on) for (const e of els) e.pause(); }, 700); },
     jingle(isJingle) { dip = isJingle ? jingleDip : 1; ramp(isJingle ? 1.2 : 3); },
     setLevel(v) { level = v; ramp(0.5); },
-    stop() { on = false; ramp(0.8); setTimeout(() => { for (const e of els.splice(0)) { e.pause(); e.src = ''; } gain.disconnect(); }, 900); },
+    stop(fade = 0.8) { stopped = true; on = false; ramp(fade); setTimeout(() => { for (const e of els.splice(0)) { e.pause(); e.src = ''; } gain.disconnect(); }, fade * 1000 + 100); },
     get playing() { return on; },
   };
 }
