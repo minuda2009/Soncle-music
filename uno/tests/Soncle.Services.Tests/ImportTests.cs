@@ -105,4 +105,27 @@ public class ImportTests
         Assert.Equal(new[] { "A", "B" }, r.Tracks[0].Artists);
         Assert.Equal("Never Gonna Give You Up", r.Tracks[129].Title);
     }
+
+    [Fact]
+    public void MatchesRomanisedSpellingsReversedLinesAndSinhalaTitles()
+    {
+        Assert.Equal(Import.Skel("priyawee"), Import.Skel("priyawi"));
+        var want = new ImportTrack("Dangakara Hadakarai", new List<string> { "Bathiya & Santhush" });
+        var right = Import.ScoreCandidate(want, new MatchCandidate("r", "Dangakara Hedakari", new[] { "Bathiya & Santhush" }, 268));
+        var wrong = Import.ScoreCandidate(want, new MatchCandidate("w", "Mal Pan Podak", new[] { "Bathiya & Santhush" }, 295));
+        Assert.True(right >= 0.72 && wrong < 0.6, $"{right} vs {wrong}");
+        var line = Import.ParseTrackList("Pirith Pan - Gangadara").Tracks[0];
+        Assert.True(Import.ScoreBest(line, new MatchCandidate("p", "Pirith Pan", new[] { "Gangadara" }, 230)) >= 0.72);
+        var sin = Import.ScoreCandidate(new ImportTrack("Seetha Sisil Rae", new List<string> { "Nalin Jayawardena" }), new MatchCandidate("s", "සීත සිසිල් රෑ", new[] { "Nalin Jayawardena" }, 240));
+        Assert.True(sin >= 0.5 && sin < 0.7, sin.ToString());
+    }
+
+    [Fact]
+    public async Task FallsBackToVideoUploads()
+    {
+        Task<IReadOnlyList<MatchCandidate>> Songs(string q) => Task.FromResult<IReadOnlyList<MatchCandidate>>(new[] { new MatchCandidate("s", "Something Else", new[] { "X" }, 200) });
+        Task<IReadOnlyList<MatchCandidate>> Videos(string q) => Task.FromResult<IReadOnlyList<MatchCandidate>>(new[] { new MatchCandidate("v", "Hethuwa", new[] { "Some Singer" }, 240, true) });
+        var r = await Import.MatchAllAsync(new[] { new ImportTrack("Hethuwa", new List<string>()) }, Songs, searchVideos: Videos);
+        Assert.Equal("v", r[0].Match?.Id);
+    }
 }

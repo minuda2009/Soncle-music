@@ -8,7 +8,7 @@ namespace Soncle.Services;
 
 public sealed record SpotifyRef(string Type, string Id);
 
-public sealed record ImportTrack(string Title, List<string> Artists, string Album = "", double DurationMs = 0, string Uri = "");
+public sealed record ImportTrack(string Title, List<string> Artists, string Album = "", double DurationMs = 0, string Uri = "", bool FromText = false);
 
 public sealed record ImportResult(string Kind, string? Id, string Name, string Cover, string Owner, List<ImportTrack> Tracks, bool Partial = false, string? PartialReason = null);
 
@@ -245,7 +245,8 @@ public static partial class Import
         foreach (var l in lines)
         {
             var m = Regex.Match(l, @"^(.+?)\s+[-–—]\s+(.+)$");
-            list.Add(m.Success ? new ImportTrack(m.Groups[2].Value.Trim(), new List<string> { m.Groups[1].Value.Trim() }) : new ImportTrack(l, new List<string>()));
+            // "Artist - Title" is read first; matching also tries "Title - Artist" (FromText)
+            list.Add(m.Success ? new ImportTrack(m.Groups[2].Value.Trim(), new List<string> { m.Groups[1].Value.Trim() }, FromText: true) : new ImportTrack(l, new List<string>()));
         }
         return new ImportResult("text", null, name, "", "", list);
     }
@@ -265,21 +266,68 @@ public static partial class Import
 
     private static HashSet<string> Tokens(string s) => Norm(s).Split(' ', StringSplitOptions.RemoveEmptyEntries).ToHashSet();
 
+    // Romanised Sinhala / Tamil / Hindi is spelt many ways (Priyawee · Priyawi, Hedakari · Hadakarai):
+    // compare a sound skeleton, and allow a small edit distance on long words (port of skel/sim in spotify.mjs).
+    public static string Skel(string w)
+    {
+        var x = w.Replace("aa", "a");
+        x = Regex.Replace(x, "(ee|ii)", "i");
+        x = Regex.Replace(x, "(oo|uu)", "u");
+        x = x.Replace('w', 'v');
+        x = Regex.Replace(x, "([tdpbkgsc])h", "$1");
+        return Regex.Replace(x, @"(.)\1+", "$1");
+    }
+
+    private static int Lev(string a, string b)
+    {
+        if (a == b) return 0;
+        var prev = Enumerable.Range(0, b.Length + 1).ToArray();
+        for (var i = 1; i <= a.Length; i++)
+        {
+            var cur = new int[b.Length + 1]; cur[0] = i;
+            for (var j = 1; j <= b.Length; j++)
+                cur[j] = Math.Min(Math.Min(prev[j] + 1, cur[j - 1] + 1), prev[j - 1] + (a[i - 1] == b[j - 1] ? 0 : 1));
+            prev = cur;
+        }
+        return prev[b.Length];
+    }
+
+    private static bool WordEq(string x, string y)
+    {
+        if (x == y) return true;
+        var a = Skel(x); var b = Skel(y);
+        if (a == b) return true;
+        var n = Math.Min(a.Length, b.Length);
+        return n >= 4 && Regex.IsMatch(a + b, "^[a-z]+$") && Lev(a, b) <= n / 4;
+    }
+
     private static double Sim(string a, string b)
     {
-        var A = Tokens(a); var B = Tokens(b);
+        var A = Norm(a).Split(' ', StringSplitOptions.RemoveEmptyEntries).Distinct().ToList();
+        var B = Norm(b).Split(' ', StringSplitOptions.RemoveEmptyEntries).Distinct().ToList();
         if (A.Count == 0 || B.Count == 0) return 0;
-        var inter = A.Count(x => B.Contains(x));
+        var used = new HashSet<int>();
+        var inter = 0;
+        foreach (var x in A)
+        {
+            var j = -1;
+            for (var k = 0; k < B.Count; k++) if (!used.Contains(k) && WordEq(x, B[k])) { j = k; break; }
+            if (j >= 0) { used.Add(j); inter++; }
+        }
         return inter / (double)Math.Max(A.Count, B.Count) * 0.6 + inter / (double)Math.Min(A.Count, B.Count) * 0.4;
     }
+
+    private static bool Latin(string? s) => Regex.IsMatch(s ?? "", "[a-zA-Z]");
 
     public static double ScoreCandidate(ImportTrack want, MatchCandidate c)
     {
         var titleS = Norm(want.Title) == Norm(c.Title) ? 1 : Sim(want.Title, c.Title);
+        // the candidate's title is in Sinhala (or another script): the artist decides, marked for checking
+        if (titleS < 0.45 && Latin(want.Title) && !Latin(c.Title)) titleS = 0.45;
         var wa = want.Artists.Select(Norm).Where(x => x.Length > 0).ToList();
         var ca = c.Artists.Select(Norm).Where(x => x.Length > 0).ToList();
         var artistS = wa.Count == 0 ? 0.5 : 0.0;
-        foreach (var x in wa) foreach (var y in ca) if (x == y || (x.Length > 3 && (x.Contains(y) || y.Contains(x)))) artistS = 1;
+        foreach (var x in wa) foreach (var y in ca) if (x == y || (x.Length > 3 && (x.Contains(y) || y.Contains(x))) || Sim(x, y) >= 0.99) artistS = 1;
         if (artistS < 1 && wa.Count > 0 && ca.Count > 0)
             artistS = wa.Max(x => ca.Max(y => Sim(x, y))) * 0.8;
         var durS = 0.5;
@@ -291,13 +339,24 @@ public static partial class Import
         return titleS * 0.55 + artistS * 0.3 + durS * 0.15 - (c.IsVideo ? 0.04 : 0);
     }
 
-    /// <summary>Match wanted tracks against YouTube Music search results.</summary>
+    /// <summary>The best score over the ways a wanted track can be read ("Artist - Title" lines may be "Title - Artist").</summary>
+    public static double ScoreBest(ImportTrack t, MatchCandidate c)
+    {
+        var s = ScoreCandidate(t, c);
+        if (t.FromText && t.Artists.Count == 1) s = Math.Max(s, ScoreCandidate(t with { Title = t.Artists[0], Artists = new List<string> { t.Title } }, c));
+        return s;
+    }
+
+    private static string Bare(string s) => Regex.Replace(Regex.Replace(s ?? "", @"\s*[\[(].*?[\])]", " "), @"\s+[-–—]\s+.*$", "").Trim();
+
+    /// <summary>Match wanted tracks against YouTube Music search results (videos as a last resort).</summary>
     public static async Task<List<MatchResult>> MatchAllAsync(
         IReadOnlyList<ImportTrack> tracks,
         Func<string, Task<IReadOnlyList<MatchCandidate>>> searchSongs,
         Action<object>? onProgress = null,
         int concurrency = 4,
-        Func<bool>? isCancelled = null)
+        Func<bool>? isCancelled = null,
+        Func<string, Task<IReadOnlyList<MatchCandidate>>>? searchVideos = null)
     {
         var results = new MatchResult?[tracks.Count];
         var queue = new System.Collections.Concurrent.ConcurrentQueue<(ImportTrack T, int I)>();
@@ -309,12 +368,20 @@ public static partial class Import
             {
                 MatchCandidate? best = null; var bestScore = 0.0;
                 var q = string.Join(' ', new[] { item.T.Title, item.T.Artists.FirstOrDefault() ?? "" }.Where(x => x.Length > 0));
-                foreach (var query in new[] { q, item.T.Title })
+                var tries = new List<(bool Video, string Query)> { (false, q), (false, item.T.Title) };
+                var bare = Bare(item.T.Title);
+                if (bare.Length > 0 && bare != item.T.Title) tries.Add((false, bare));
+                if (searchVideos is not null) tries.Add((true, q));   // many songs are only uploaded as videos
+                var seenQ = new HashSet<string>();
+                foreach (var (video, query) in tries)
                 {
+                    if (!seenQ.Add((video ? "v" : "s") + query)) continue;
+                    if (video && bestScore >= 0.6) break;
                     IReadOnlyList<MatchCandidate> cands;
-                    try { cands = await searchSongs(query); } catch { cands = Array.Empty<MatchCandidate>(); }
-                    foreach (var c in cands.Take(8)) { var s = ScoreCandidate(item.T, c); if (s > bestScore) { best = c; bestScore = s; } }
-                    if (bestScore >= 0.72 || item.T.Artists.Count == 0) break;
+                    try { cands = await (video ? searchVideos! : searchSongs)(query); } catch { cands = Array.Empty<MatchCandidate>(); }
+                    foreach (var c in cands.Take(8)) { var s = ScoreBest(item.T, c); if (s > bestScore) { best = c; bestScore = s; } }
+                    if (bestScore >= 0.72) break;
+                    if (item.T.Artists.Count == 0 && !video && query == item.T.Title && bestScore >= 0.6) break;
                 }
                 results[item.I] = new MatchResult(item.T, bestScore >= 0.5 ? best : null, Math.Round(bestScore * 100) / 100, bestScore >= 0.5 && bestScore < 0.7);
                 var d = Interlocked.Increment(ref done);
