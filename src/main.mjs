@@ -598,7 +598,11 @@ handle('import:match', async (tracks) => {
     const r = await yt.search(q, 'song');
     return r.sections.flatMap((s) => s.items || []).filter((x) => x.type === 'song');
   };
-  return spotify.matchAll(tracks, searchSongs, { onProgress: (p) => send('import:progress', p), isCancelled: () => importCancel });
+  const searchVideos = async (q) => {
+    const r = await yt.search(q, 'video');
+    return r.sections.flatMap((s) => s.items || []).filter((x) => x.type === 'video' || x.type === 'song').map((x) => ({ ...x, isVideo: true }));
+  };
+  return spotify.matchAll(tracks, searchSongs, { onProgress: (p) => send('import:progress', p), isCancelled: () => importCancel, searchVideos });
 });
 handle('import:cancel', () => { importCancel = true; return true; });
 

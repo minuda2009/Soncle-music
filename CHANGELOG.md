@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased: Import finds more songs
+
+- **Romanised Sinhala (and Tamil/Hindi) spellings match each other**: Priyawee · Priyawi,
+  Hedakari · Hadakarai, Aadariye · Adariye, w/v, th/t, doubled letters.
+- **"Title - Artist" lines work** as well as "Artist - Title".
+- **Songs whose title on YouTube Music is in Sinhala script** are offered (marked "check this")
+  when the artist matches, instead of being missed.
+- **Video uploads are searched when no song fits**, and a title with extra words in brackets is
+  searched once more without them. Ported to `Soncle.Services` (Import.cs).
+
 ## Unreleased: VC Broadcast — cut to length, sleep section
 
 - **Cut a big playlist to the length you want.** The broadcast dialog asks how many minutes of songs;

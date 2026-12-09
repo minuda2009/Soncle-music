@@ -55,3 +55,26 @@ test('fetchSpotify via embed + paging', async () => {
   assert.deepEqual(r.tracks[0].artists, ['A', 'B']);
   assert.equal(r.tracks[129].title, 'Never Gonna Give You Up');
 });
+
+test('matching: romanised spellings, Title - Artist lines, Sinhala-script titles', async () => {
+  const { skel } = await import('../src/spotify.mjs');
+  assert.equal(skel('priyawee'), skel('priyawi'));
+  const want = { title: 'Dangakara Hadakarai', artists: ['Bathiya & Santhush'], durationMs: 0 };
+  const right = scoreCandidate(want, { title: 'Dangakara Hedakari', artists: [{ name: 'Bathiya & Santhush' }], duration: 268 });
+  const wrong = scoreCandidate(want, { title: 'Mal Pan Podak', artists: [{ name: 'Bathiya & Santhush' }], duration: 295 });
+  assert.ok(right >= 0.72 && wrong < 0.6, `${right} vs ${wrong}`);
+  // "Title - Artist" written the other way round
+  const [line] = parseTrackList('Pirith Pan - Gangadara').tracks;
+  const { scoreBest } = await import('../src/spotify.mjs');
+  assert.ok(scoreBest(line, { title: 'Pirith Pan', artists: [{ name: 'Gangadara' }], duration: 230 }) >= 0.72);
+  // a Sinhala-script title by the right artist is offered for checking, not dropped
+  const sin = scoreCandidate({ title: 'Seetha Sisil Rae', artists: ['Nalin Jayawardena'] }, { title: 'සීත සිසිල් රෑ', artists: [{ name: 'Nalin Jayawardena' }], duration: 240 });
+  assert.ok(sin >= 0.5 && sin < 0.7, String(sin));
+});
+
+test('matchAll falls back to video uploads when no song fits', async () => {
+  const songs = async () => [{ id: 's', title: 'Something Else', artists: [{ name: 'X' }], duration: 200 }];
+  const videos = async () => [{ id: 'v', title: 'Hethuwa', artists: [{ name: 'Some Singer' }], duration: 240, isVideo: true }];
+  const [r] = await matchAll([{ title: 'Hethuwa', artists: [], durationMs: 0 }], songs, { searchVideos: videos });
+  assert.equal(r.match?.id, 'v');
+});

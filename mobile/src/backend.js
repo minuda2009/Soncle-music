@@ -510,7 +510,8 @@ const api = {
   importMatch: withReady(async (tracks) => {
     importCancelled = false;
     const searchSongs = async (q) => (await yt.search(q, 'song')).sections.flatMap((s) => s.items || []).filter((x) => x.type === 'song');
-    return spotify.matchAll(tracks, searchSongs, { onProgress: (p) => importListeners.forEach((f) => f(p)), isCancelled: () => importCancelled });
+    const searchVideos = async (q) => (await yt.search(q, 'video')).sections.flatMap((s) => s.items || []).filter((x) => x.type === 'video' || x.type === 'song').map((x) => ({ ...x, isVideo: true }));
+    return spotify.matchAll(tracks, searchSongs, { onProgress: (p) => importListeners.forEach((f) => f(p)), isCancelled: () => importCancelled, searchVideos });
   }),
   importCancel: async () => { importCancelled = true; return true; },
   onImportProgress: (fn) => importListeners.push(fn),
