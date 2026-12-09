@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased: Soncle Preview for Windows — tray and media keys work
+
+- **Play, Pause, Next and Previous in the tray menu work**, and the menu shows Play or Pause to
+  match. Windows' media controls (media keys, the volume flyout) get the song too. The Windows
+  app never connected the page to these: that part only ran on Android.
+
 ## Unreleased: Import finds more songs
 
 - **Romanised Sinhala (and Tamil/Hindi) spellings match each other**: Priyawee · Priyawi,

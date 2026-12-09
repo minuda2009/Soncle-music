@@ -284,7 +284,9 @@ async function restore() {
 // ---------- system media controls (notification + lock screen + headset buttons) ----------
 // The shared UI already drives navigator.mediaSession; Android's WebView doesn't surface that to
 // the system, so on the phone it is forwarded to a native MediaSession (foreground service).
-if (native) {
+// The Windows app forwards it the same way: its host shows it in Windows' media controls
+// (WebMediaSession.cs) and its tray menu sends play/pause/next back as mediaAction events.
+if (native || DESKTOP) {
   // Everything the system shows (notification, lock screen, Google Maps, car, watch) comes from
   // one native state; the shared UI keeps using the standard navigator.mediaSession API.
   const now = { title: '', artist: '', album: '', artwork: '', state: 'none', position: 0, duration: 0, rate: 1 };
