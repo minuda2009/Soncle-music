@@ -657,6 +657,10 @@ const streamPending = new Map();
 const STREAM_CACHE_MAX = 64;
 let potProvider = null;
 export function setPoTokenProvider(fn) { potProvider = fn; }
+// Called after the anonymous session is replaced, so the app can drop PO tokens minted for the
+// old visitor id (and restart its BotGuard minter).
+let onSessionReset = () => {};
+export function setSessionResetHook(fn) { onSessionReset = fn || (() => {}); }
 let ylog = () => {};
 export function setLogger(fn) { ylog = fn || (() => {}); }
 
@@ -692,9 +696,11 @@ async function tryClient(y, videoId, spec, quality, fetchImpl, swapPot = false) 
   let playerPot, streamPot;
   if (spec.pot) {
     if (!potProvider) throw new Error('no PO token provider');
+    // The player request's token is bound to the video id and the stream (GVS) token to the
+    // visitor id. The other way round is kept as a fallback (`swapPot`).
     const visitor = y.session.context?.client?.visitorData || '';
-    const [a, b] = await Promise.all([potProvider(visitor), potProvider(videoId)]);
-    [playerPot, streamPot] = swapPot ? [b, a] : [a, b];
+    const [forVideo, forVisitor] = await Promise.all([potProvider(videoId), potProvider(visitor)]);
+    [playerPot, streamPot] = swapPot ? [forVisitor, forVideo] : [forVideo, forVisitor];
   }
   const info = await y.getBasicInfo(videoId, playerPot ? { client, po_token: playerPot } : { client });
   const st = info.playability_status?.status;
@@ -728,7 +734,53 @@ async function tryClient(y, videoId, spec, quality, fetchImpl, swapPot = false) 
   };
 }
 
-async function resolveInOrder(videoId, specs, quality = 'best', fetchImpl = fetch) {
+// ---- when YouTube stops trusting this session ----
+// youtubei.js keeps the session (and its visitor id) in its cache with no expiry, so once YouTube
+// flags that visitor id every start reuses it: bot checks on the player, HTTP 403 on every stream
+// URL, while a browser on the same connection plays fine. Then the session is replaced with a
+// fresh one (new visitor id, new PO tokens) and the song is tried once more. If that fails too,
+// stream lookups pause for a few minutes instead of hammering YouTube with every song in the queue.
+export const BLOCK = { rotateEvery: 10 * 60e3, cooldown: 3 * 60e3 };
+let lastRotation = 0, blockedUntil = 0, rotating = null;
+export const looksBlocked = (errors) => errors.length > 0 && errors.every((m) => /not a bot|confirm you|HTTP 403|unavailable|decipher|no url|LOGIN_REQUIRED/i.test(m))
+  && errors.some((m) => /not a bot|confirm you|HTTP 403/i.test(m));
+
+export async function resetAnonSession(why = '') {
+  const y = await (cookie ? anonPromise : ytPromise)?.catch(() => null);
+  try { await y?.session?.cache?.remove('innertube_session_data'); } catch { /* nothing cached */ }
+  if (cookie) anonPromise = null; else ytPromise = null;
+  streamCache.clear();
+  try { await onSessionReset(); } catch { /* the minter restarts on its next use */ }
+  ylog(`session replaced (new visitor id)${why ? ': ' + why : ''}`);
+}
+
+async function resolveInOrder(videoId, specs, quality = 'best', fetchImpl = fetch, now = Date.now) {
+  if (now() < blockedUntil) throw new Error(`YouTube is refusing streams from this session (bot check). Trying again in ${Math.ceil((blockedUntil - now()) / 60e3)} min; local files still play.`);
+  const ok = (out) => { blockedUntil = 0; return out; };
+  try { return ok(await resolveOnce(videoId, specs, quality, fetchImpl)); } catch (e) {
+    if (!looksBlocked(e.errors || [])) throw e;
+    // songs failing together share one replacement, then each tries once more
+    if (!rotating && now() - lastRotation >= BLOCK.rotateEvery) {
+      lastRotation = now();
+      rotating = resetAnonSession('bot check on every client').finally(() => { rotating = null; });
+    }
+    if (rotating) {
+      await rotating;
+      try { return ok(await resolveOnce(videoId, specs, quality, fetchImpl)); } catch (e2) {
+        if (!looksBlocked(e2.errors || [])) throw e2;
+      }
+    }
+    if (now() >= blockedUntil) ylog(`stream lookups paused for ${BLOCK.cooldown / 60e3} min: YouTube refuses this session`);
+    blockedUntil = Math.max(blockedUntil, now() + BLOCK.cooldown);
+    throw new Error(`YouTube is refusing streams from this session (bot check). Soncle got a fresh session and will try again in ${BLOCK.cooldown / 60e3} min; local files still play.`);
+  }
+}
+export const __block = { reset() { lastRotation = 0; blockedUntil = 0; rotating = null; }, get blockedUntil() { return blockedUntil; } };
+
+let resolveOnce = resolveOnceReal;
+export function __setResolveOnce(fn) { resolveOnce = fn || resolveOnceReal; }
+export const __resolveInOrder = (...a) => resolveInOrder(...a);
+async function resolveOnceReal(videoId, specs, quality, fetchImpl) {
   const y = await ytAnon();
   const errors = [];
   for (const spec of specs) {
@@ -746,7 +798,9 @@ async function resolveInOrder(videoId, specs, quality = 'best', fetchImpl = fetc
       }
     }
   }
-  throw new Error('Could not load a playable stream. ' + errors.join(' | '));
+  const err = new Error('Could not load a playable stream. ' + errors.join(' | '));
+  err.errors = errors;
+  throw err;
 }
 
 // Shared with the Android app, where there is no `process`.
