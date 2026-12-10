@@ -1,0 +1,22 @@
+name: Player check
+# Does youtubei.js still solve YouTube's current player (the n challenge)? A failure here means
+# every stream URL Soncle builds is refused with HTTP 403.
+on:
+  push:
+    branches: ['openhands/player-check']
+    paths: ['tools/player-check/**', '.github/workflows/player-check.yml']
+  schedule:
+    - cron: '17 */6 * * *'
+  workflow_dispatch:
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 22 }
+      - run: ELECTRON_SKIP_BINARY_DOWNLOAD=1 npm ci --ignore-scripts
+      - run: SAVE_PLAYER=player.js node tools/player-check/check.mjs
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with: { name: player, path: player.js, if-no-files-found: ignore }

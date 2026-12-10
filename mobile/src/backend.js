@@ -14,7 +14,7 @@ import { App } from '@capacitor/app';
 import { Browser } from '@capacitor/browser';
 import { StatusBar, Style } from '@capacitor/status-bar';
 import { mediaSourceUrl } from './mse.js';
-import { Soncle, nativeFetch, mintPoToken, nativeSignIn, nativeSignOut, nativeAudioOutput, nativeOnAudioOutput, nativeBtDevices, nativeBluetoothPermission, nativeRequestBluetoothPermission } from './native.js';
+import { Soncle, nativeFetch, mintPoToken, resetPoToken, nativeSignIn, nativeSignOut, nativeAudioOutput, nativeOnAudioOutput, nativeBtDevices, nativeBluetoothPermission, nativeRequestBluetoothPermission } from './native.js';
 
 const VERSION = '0.1.6';
 const native = Capacitor.isNativePlatform();
@@ -114,6 +114,7 @@ const ready = (async () => {
     // (on Windows: the host's hidden WebView2, see desktop/core.js)
     // youtube.com WebView (native.js / SonclePlugin.java).
     yt.setPoTokenProvider((id) => mintPoToken(id, log));
+    yt.setSessionResetHook(() => resetPoToken());
     // Windows preview: start BotGuard now, so the first song doesn't wait for it (seconds)
     if (DESKTOP) setTimeout(() => { const t0 = performance.now(); mintPoToken('warmup', log).then(() => log(`PO token ready in ${Math.round(performance.now() - t0)} ms`), (e) => log('PO token warmup failed: ' + e.message)); }, 1500);
   } else {
