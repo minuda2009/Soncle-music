@@ -118,7 +118,7 @@ jobs:
           # the previous version, so this build ships as a small delta (none yet on the first run)
           vpk download http --url 'https://github.com/${{ github.repository }}/releases/download/win-updates' -o Releases
           if ($LASTEXITCODE -ne 0) { Write-Host 'no previous version: full package only' }
-          vpk pack -u SonclePreview -v $v -p publish -e Soncle.Windows.exe --packTitle 'Soncle Preview' --packAuthors 'minuda2009' -o Releases
+          vpk pack -u SonclePreview -v $v -r win-x64 -p publish -e Soncle.Windows.exe --packTitle 'Soncle Preview' --packAuthors 'minuda2009' -o Releases
           if ($LASTEXITCODE -ne 0) { throw 'vpk pack failed' }
           if (-not (Test-Path Releases/SonclePreview-win-Setup.exe)) { Get-ChildItem Releases; throw 'no Setup.exe' }
           Get-ChildItem Releases | Format-Table Name, Length
