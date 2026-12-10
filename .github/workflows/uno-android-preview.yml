@@ -32,14 +32,14 @@ jobs:
     # Bounds the job (workload, SDK packages, publish); a hung build would hold the concurrency group.
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: 21
       # The SDK and the Uno.Sdk version come from uno/global.json. Every dotnet command below runs in
       # uno/ so that global.json picks the SDK band the android workload is installed for.
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/setup-dotnet@v6
         with:
           global-json-file: uno/global.json
       - name: Install the .NET for Android workload
@@ -138,12 +138,12 @@ jobs:
     # Bounds the job (workload, publish, emulator boot, two launches).
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: 21
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/setup-dotnet@v6
         with:
           global-json-file: uno/global.json
       - name: Install the .NET for Android workload
@@ -209,7 +209,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/download-artifact@v7
+      - uses: actions/download-artifact@v8
         with:
           name: soncle-uno-preview-arm64
       - name: Publish to the uno-android-preview release

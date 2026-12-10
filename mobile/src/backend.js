@@ -14,10 +14,32 @@ import { App } from '@capacitor/app';
 import { Browser } from '@capacitor/browser';
 import { StatusBar, Style } from '@capacitor/status-bar';
 import { mediaSourceUrl } from './mse.js';
-import { Soncle, nativeFetch, mintPoToken, nativeSignIn, nativeSignOut, nativeAudioOutput, nativeOnAudioOutput, nativeBtDevices, nativeBluetoothPermission, nativeRequestBluetoothPermission } from './native.js';
+import { Soncle, nativeFetch, mintPoToken, resetPoToken, nativeSignIn, nativeSignOut, nativeAudioOutput, nativeOnAudioOutput, nativeBtDevices, nativeBluetoothPermission, nativeRequestBluetoothPermission } from './native.js';
 
 const VERSION = '0.1.6';
 const native = Capacitor.isNativePlatform();
+// The Windows app (uno/heads/Soncle.Windows) runs this same bundle in WebView2, built with
+// `node build.mjs --desktop`: desktop layout, window actions through its host (desktop/host.js).
+// eslint-disable-next-line no-undef
+const DESKTOP = typeof SONCLE_DESKTOP !== 'undefined' && SONCLE_DESKTOP === true;
+const hostPost = (msg) => { try { window.chrome?.webview?.postMessage(msg); } catch { /* no host */ } };
+// Windows: the page's errors go to soncle.log too (a few a minute at most, URLs without their query,
+// so no stream signatures or tokens), so a "playing but silent" report has something to go on.
+if (DESKTOP) {
+  let sent = 0, minute = 0;
+  const clean = (s) => String(s).replace(/(https?:\/\/[^\s?#'"]+)\?[^\s'"]*/g, '$1?…').slice(0, 400);
+  const send = (kind, parts) => {
+    const now = Math.floor(Date.now() / 60e3);
+    if (now !== minute) { minute = now; sent = 0; }
+    if (++sent > 20) return;
+    hostPost({ type: 'log', text: `page ${kind}: ${clean(parts.map((p) => (p instanceof Error ? `${p.name}: ${p.message}` : typeof p === 'object' ? JSON.stringify(p) : p)).join(' '))}` });
+  };
+  const orig = console.error.bind(console), origW = console.warn.bind(console);
+  console.error = (...a) => { send('error', a); orig(...a); };
+  console.warn = (...a) => { send('warn', a); origW(...a); };
+  window.addEventListener('error', (e) => send('error', [e.message, e.filename?.split('/').pop() + ':' + e.lineno]));
+  window.addEventListener('unhandledrejection', (e) => send('unhandled', [e.reason]));
+}
 const TEST = globalThis.SONCLE_TEST || null;   // headless test harness only
 // Recent messages for "Copy diagnostic log" (Settings). Web addresses are cut to their host, so
 // no tokens, signatures or cookies end up in a bug report.
@@ -31,7 +53,12 @@ function remember(kind, args) {
 for (const k of ['warn', 'error']) { const orig = console[k].bind(console); console[k] = (...a) => { remember(k, a); orig(...a); }; }
 window.addEventListener('error', (e) => remember('uncaught', [e.message]));
 window.addEventListener('unhandledrejection', (e) => remember('unhandled', [e.reason?.message || e.reason]));
-const log = (...a) => { remember('log', a); console.log('[soncle]', ...a); };
+const log = (...a) => {
+  remember('log', a);
+  console.log('[soncle]', ...a);
+  // Windows preview: page logs go to the host's soncle.log too (URLs are redacted there)
+  if (DESKTOP) { try { window.chrome?.webview?.postMessage({ type: 'log', text: a.map(String).join(' ').slice(0, 300) }); } catch { /* no host */ } }
+};
 
 // ---------- files in the app's private storage ----------
 const files = {
@@ -51,6 +78,8 @@ function saver(name, get, ms = 600) {
 
 // Things the phone app doesn't do (yet) are switched off rather than shown broken.
 const MOBILE_SETTINGS = { mica: false, closeToTray: false, smartDuck: 'off', discord: false };
+// Windows preview: what it can't do yet (Mica and the tray it can)
+const DESKTOP_SETTINGS = { smartDuck: 'off', discord: false };
 let store = structuredClone(defaults);
 let flowDb = {};
 let langSnap = '';
@@ -59,27 +88,52 @@ const saveAuth = () => files.write('auth.json', JSON.stringify({ cookie })).catc
 const save = saver('library.json', () => store);
 const flowSave = saver('flow-features.json', () => flowDb, 1500);
 
+// Windows: on the first start, bring over the desktop app's library (liked songs, playlists,
+// history, settings, Flow data) from %APPDATA%\\Soncle. Copy only; the sign-in cookie is left behind.
+async function carryOverDesktop() {
+  try {
+    const r = await Soncle.carryOver();
+    if (!r?.library) return null;
+    const lib = JSON.parse(r.library);
+    delete lib.cookie;
+    if (r.flow) await files.write('flow-features.json', r.flow).catch(() => {});
+    log('carried over the desktop library');
+    return lib;
+  } catch (e) {
+    log('carry-over skipped', e.message);
+    return null;
+  }
+}
+
 const ready = (async () => {
-  const raw = await readJson('library.json');
+  let raw = await readJson('library.json');
+  let carried = false;
+  if (!raw && DESKTOP) { raw = await carryOverDesktop(); carried = !!raw; }
   if (raw) {
     upgradeSettings(raw.settings);
     store = { ...defaults, ...raw, settings: { ...defaultSettings, ...(raw.settings || {}), eq: { ...defaultSettings.eq, ...(raw.settings?.eq || {}) } } };
   }
-  Object.assign(store.settings, MOBILE_SETTINGS);
-  if (!store.settings.mobileQuality) { store.settings.quality = 'auto'; store.settings.mobileQuality = 1; }   // phones start on Auto
+  Object.assign(store.settings, DESKTOP ? DESKTOP_SETTINGS : MOBILE_SETTINGS);
+  if (DESKTOP) hostPost({ type: 'tray', enabled: !!store.settings.closeToTray });
+  if (!DESKTOP && !store.settings.mobileQuality) { store.settings.quality = 'auto'; store.settings.mobileQuality = 1; }   // phones start on Auto
   // Older Android builds forced per-device profiles off (the phone couldn't tell the output); now
   // that it can, turn them on once for people who already had the app.
-  if (!store.settings.mobileProfiles) { store.settings.perDeviceSound = true; store.settings.autoDeviceEq = true; store.settings.mobileProfiles = 1; }
+  if (!DESKTOP && !store.settings.mobileProfiles) { store.settings.perDeviceSound = true; store.settings.autoDeviceEq = true; store.settings.mobileProfiles = 1; }
   flowDb = (await readJson('flow-features.json')) || {};
+  if (carried) save(true);
   yt.configure({ cache: 'yt', lang: store.settings.lang, location: store.settings.location });
   langSnap = store.settings.lang + '|' + store.settings.location;
   cookie = (await readJson('auth.json'))?.cookie || '';
   if (cookie) yt.configure({ cookie });
   yt.setLogger((m) => log(m));
-  if (native) {
+  if (native || DESKTOP) {
     // Same stream clients and order as desktop: PO tokens come from BotGuard in a hidden
+    // (on Windows: the host's hidden WebView2, see desktop/core.js)
     // youtube.com WebView (native.js / SonclePlugin.java).
     yt.setPoTokenProvider((id) => mintPoToken(id, log));
+    yt.setSessionResetHook(() => resetPoToken());
+    // Windows preview: start BotGuard now, so the first song doesn't wait for it (seconds)
+    if (DESKTOP) setTimeout(() => { const t0 = performance.now(); mintPoToken('warmup', log).then(() => log(`PO token ready in ${Math.round(performance.now() - t0)} ms`), (e) => log('PO token warmup failed: ' + e.message)); }, 1500);
   } else {
     yt.setStreamClients(['IOS', 'ANDROID_VR', 'TV', 'WEB_EMBEDDED']);
   }
@@ -100,7 +154,11 @@ function quality() {
 }
 async function stream(id, force = false) {
   if (TEST?.stream) return TEST.stream;
-  return yt.resolveStream(id, { quality: quality(), force, fetchImpl: gv });
+  if (!DESKTOP) return yt.resolveStream(id, { quality: quality(), force, fetchImpl: gv });
+  const t0 = performance.now();
+  return yt.resolveStream(id, { quality: quality(), force, fetchImpl: gv }).then(
+    (r) => { log(`stream ${id} via ${r.client} in ${Math.round(performance.now() - t0)} ms`); return r; },
+    (e) => { log(`stream ${id} failed after ${Math.round(performance.now() - t0)} ms: ${e.message}`); throw e; });
 }
 // googlevideo requests go through native code so Origin/Referer/User-Agent reach the server as set
 const gv = (url, opts) => (native ? nativeFetch(url, opts) : fetch(url, opts));
@@ -134,6 +192,31 @@ const streamKeys = new Map();   // key → { id, s }, oldest first
 const keyFor = new Map();       // video id → its current key
 let streamSeq = 0;
 function dropKey(k) { streamKeys.delete(k); Soncle.forgetStream({ key: k }).catch(() => {}); }
+let desktopStreamsOff = false;   // Windows preview: set once the host's stream proxy keeps failing
+// One failed song used to switch the native proxy off for the whole session, so every later song
+// went through the slower in-page path (slow starts, stalls). Now only that song falls back; the
+// proxy is switched off only after 3 failures within 10 minutes.
+const desktopFallbackIds = new Set();
+const songBlobs = new Map();   // Windows preview: id → Promise<blob URL> (current, next, jingles…)
+// Dropped songs keep their URL for 10 minutes: one still playing or fading out never loses its source.
+function dropBlob(id) { const p = songBlobs.get(id); songBlobs.delete(id); p?.then((u) => setTimeout(() => URL.revokeObjectURL(u), 10 * 60e3)).catch(() => {}); }
+// read a whole file from the host piece by piece (it answers ranges in pieces) into one blob
+async function wholeBlob(url) {
+  const parts = []; let pos = 0, total = null, type = '';
+  while (total == null || pos < total) {
+    const r = await fetch(url, { headers: { Range: `bytes=${pos}-` } });
+    if (r.status !== 200 && r.status !== 206) throw new Error(`HTTP ${r.status} ${r.statusText}`);
+    type = r.headers.get('content-type') || type;
+    const buf = await r.arrayBuffer();
+    if (!buf.byteLength) break;
+    parts.push(buf);
+    if (r.status === 200) total = pos + buf.byteLength;
+    else { const m = /\/(\d+)\s*$/.exec(r.headers.get('content-range') || ''); total = m ? +m[1] : pos + buf.byteLength; }
+    pos += buf.byteLength;
+  }
+  return URL.createObjectURL(new Blob(parts, { type }));
+}
+const desktopFailTimes = [];
 function nativeStreamUrl(id, force) {
   let key = keyFor.get(id);
   if (force || !key) {
@@ -155,9 +238,9 @@ function nativeStreamUrl(id, force) {
       Soncle.registerStream({ key: k, error: e.message || 'stream failed' }).catch(() => {});
     });
   }
-  return location.origin + '/_soncle/stream/' + encodeURIComponent(key);
+  return (DESKTOP ? 'https://host.soncle.local' : location.origin) + '/_soncle/stream/' + encodeURIComponent(key);
 }
-if (native) {
+if (native || DESKTOP) {
   Soncle.addListener('streamExpired', async ({ key }) => {
     const cur = streamKeys.get(key);
     if (!cur?.s) return Soncle.registerStream({ key, error: 'stream expired' }).catch(() => {});
@@ -220,7 +303,9 @@ async function restore() {
 // ---------- system media controls (notification + lock screen + headset buttons) ----------
 // The shared UI already drives navigator.mediaSession; Android's WebView doesn't surface that to
 // the system, so on the phone it is forwarded to a native MediaSession (foreground service).
-if (native) {
+// The Windows app forwards it the same way: its host shows it in Windows' media controls
+// (WebMediaSession.cs) and its tray menu sends play/pause/next back as mediaAction events.
+if (native || DESKTOP) {
   // Everything the system shows (notification, lock screen, Google Maps, car, watch) comes from
   // one native state; the shared UI keeps using the standard navigator.mediaSession API.
   const now = { title: '', artist: '', album: '', artwork: '', state: 'none', position: 0, duration: 0, rate: 1 };
@@ -281,12 +366,12 @@ App.addListener?.('backButton', () => {
 }).catch?.(() => {});
 
 const noop = () => {};
-const later = (what) => { throw new Error(`${what} isn't in the Android app yet.`); };
+const later = (what) => { throw new Error(`${what} isn't in this app yet.`); };
 const withReady = (fn) => async (...a) => { await ready; return fn(...a); };
 
 const api = {
-  platform: 'android',
-  mobile: true,
+  platform: DESKTOP ? 'win32' : 'android',
+  mobile: !DESKTOP,
   home: withReady((chip) => yt.home(chip)),
   homeMore: withReady(() => yt.homeMore()),
   explore: withReady(() => yt.explore()),
@@ -305,7 +390,7 @@ const api = {
   rate: withReady((id, like) => (store.settings.syncLikes && cookie ? yt.rate(id, like) : false)),
   prefetch: withReady(async (id) => {
     const s = await stream(id);
-    if (native && !TEST) nativeStreamUrl(id, false);   // start downloading it now (see SoncleStreams.java)
+    if ((native || (DESKTOP && !desktopStreamsOff)) && !TEST) nativeStreamUrl(id, false);   // start downloading it now (SoncleStreams.java / WebStreams.cs)
     return { client: s.client, lufs: ytLufs(s.loudnessDb), mime: s.mime, bitrate: s.bitrate };
   }),
   lyrics: withReady((t) => lyrics(t)),
@@ -313,10 +398,51 @@ const api = {
   srcFor: (t, bust) => {
     // On the phone a reload keeps the song's download (it retries and refreshes its own URL);
     // only a song whose lookup failed is looked up again.
+    // Windows: the C# host's port of the same stream proxy (Web/WebStreams.cs)
     if (native) return nativeStreamUrl(t.id, false);
+    if (DESKTOP && !desktopStreamsOff && !desktopFallbackIds.has(t.id)) return nativeStreamUrl(t.id, false);
     if (bust) yt.invalidateStream(t.id);
     return mediaSourceUrl(t.id, { stream: async (id) => { await ready; return { ...(await stream(id, !!bust)), quality: quality() }; }, range: (s, a, b) => rangeOf(s, t.id, a, b), log });
   },
+  // Windows preview: the host's stream proxy failed for this song. Note why in the host's log,
+  // then play through the in-page path (as the phone's web build does) from now on.
+  // Windows preview: the player refused a song (local files have no fallback); note why in the host's log
+  // Windows preview: songs (local files and streams) play from an in-memory copy (blob URL). The
+  // media element here refuses the host's answers while fetch() reads them fine, and a fully loaded
+  // song can't stall halfway. The next song is loaded while the current one plays (app.js).
+  blobSrc: DESKTOP ? (t, { fresh = false } = {}) => {
+    if (fresh) dropBlob(t.id);
+    if (songBlobs.has(t.id)) {   // used again: now the most recent, last to be dropped
+      const p = songBlobs.get(t.id); songBlobs.delete(t.id); songBlobs.set(t.id, p);
+    } else {
+      const url = /^lc_[0-9a-f]{16}$/.test(t.id) ? `https://host.soncle.local/_soncle/local/${t.id}` : nativeStreamUrl(t.id, fresh);
+      const p = wholeBlob(url).catch((e) => { songBlobs.delete(t.id); throw e; });
+      songBlobs.set(t.id, p);
+      while (songBlobs.size > 10) dropBlob(songBlobs.keys().next().value);
+    }
+    return songBlobs.get(t.id);
+  } : undefined,
+  playerError: DESKTOP ? (t, err) => hostPost({ type: 'log', text: `player refused ${t?.id}: ${err?.name || 'Error'}: ${err?.message || err} src=${t?.id && /^lc_/.test(t.id) ? 'local' : 'stream'}` }) : undefined,
+  srcFallback: DESKTOP ? async (t, err) => {
+    if (desktopStreamsOff || desktopFallbackIds.has(t.id)) return null;
+    desktopFallbackIds.add(t.id);
+    const now = Date.now();
+    desktopFailTimes.push(now);
+    while (desktopFailTimes.length && now - desktopFailTimes[0] > 10 * 60e3) desktopFailTimes.shift();
+    if (desktopFailTimes.length >= 3) desktopStreamsOff = true;
+    // "no supported source" is this machine's player refusing the proxy outright: it does it for every
+    // song, so stop using the proxy now. Retrying it per song broke crossfades: the next song's deck
+    // failed 10 s before the end and playback jumped to it with a hard cut.
+    if (err?.name === 'NotSupportedError') desktopStreamsOff = true;
+    const why = err ? ` (player: ${err.name || 'Error'}: ${err.message || err})` : '';
+    try {
+      const r = await fetch(nativeStreamUrl(t.id, false), { headers: { Range: 'bytes=0-1' } });
+      hostPost({ type: 'log', text: `native stream failed for playback: HTTP ${r.status} ${r.statusText} ${r.headers.get('content-type') || ''}${why}${desktopStreamsOff ? ' - proxy off for this session' : ' - this song only'}` });
+    } catch (e) {
+      hostPost({ type: 'log', text: 'native stream failed for playback: ' + (e?.message || e) + why });
+    }
+    return mediaSourceUrl(t.id, { stream: async (id) => { await ready; return { ...(await stream(id, false)), quality: quality() }; }, range: (s, a, b) => rangeOf(s, t.id, a, b), log });
+  } : undefined,
   range: withReady((id, from, to) => range(id, from, to)),
 
   signIn: withReady(async () => {
@@ -344,7 +470,8 @@ const api = {
     if (key === 'cookie' || key === 'downloads') return false;
     store[key] = value;
     if (key === 'settings' && value) {
-      Object.assign(value, MOBILE_SETTINGS);
+      Object.assign(value, DESKTOP ? DESKTOP_SETTINGS : MOBILE_SETTINGS);
+      if (DESKTOP) hostPost({ type: 'tray', enabled: !!value.closeToTray });
       // only when the content language/region actually changed (it restarts the YouTube session)
       const snap = value.lang + '|' + value.location;
       if (snap !== langSnap) { langSnap = snap; yt.configure({ lang: value.lang, location: value.location }); }
@@ -365,12 +492,12 @@ const api = {
   onAudioOutput: (fn) => nativeOnAudioOutput(fn),
   bluetoothPermission: async () => nativeBluetoothPermission(),
   requestBluetoothPermission: async () => (await nativeRequestBluetoothPermission()).granted === true,
-  setMini: async () => false,
+  setMini: DESKTOP ? (on) => Soncle.setMini({ on: !!on }).then((r) => !!r?.mini).catch(() => false) : async () => false,
   backup: withReady(backup),
   restore: withReady(restore),
   clearCache: withReady(async () => { yt.configure({}); return true; }),
   openExternal: async (u) => { if (/^https?:\/\//.test(u)) await Browser.open({ url: u }); return true; },
-  info: async () => ({ version: VERSION, discord: false, platform: 'android', mobile: true, mica: false, micaSupported: false, dark: matchMedia('(prefers-color-scheme: dark)').matches }),
+  info: async () => ({ version: DESKTOP ? VERSION + ' (Windows preview)' : VERSION, discord: false, platform: DESKTOP ? 'win32' : 'android', mobile: !DESKTOP, mica: DESKTOP && store.settings.mica !== false, micaSupported: DESKTOP, preview: DESKTOP, dark: matchMedia('(prefers-color-scheme: dark)').matches }),
   licences: async () => (await fetch('THIRD_PARTY_NOTICES.md')).text(),
   hpSearch: withReady((q) => autoeq.search(String(q || '').slice(0, 80))),
   hpMatch: withReady((m) => autoeq.match(String(m || '').slice(0, 120)).catch(() => null)),
@@ -406,7 +533,8 @@ const api = {
   importMatch: withReady(async (tracks) => {
     importCancelled = false;
     const searchSongs = async (q) => (await yt.search(q, 'song')).sections.flatMap((s) => s.items || []).filter((x) => x.type === 'song');
-    return spotify.matchAll(tracks, searchSongs, { onProgress: (p) => importListeners.forEach((f) => f(p)), isCancelled: () => importCancelled });
+    const searchVideos = async (q) => (await yt.search(q, 'video')).sections.flatMap((s) => s.items || []).filter((x) => x.type === 'video' || x.type === 'song').map((x) => ({ ...x, isVideo: true }));
+    return spotify.matchAll(tracks, searchSongs, { onProgress: (p) => importListeners.forEach((f) => f(p)), isCancelled: () => importCancelled, searchVideos });
   }),
   importCancel: async () => { importCancelled = true; return true; },
   onImportProgress: (fn) => importListeners.push(fn),
@@ -414,13 +542,70 @@ const api = {
   diagnostics: async () => [`Soncle ${VERSION} (Android) · ${navigator.userAgent.replace(/\s*\(KHTML.*$/, '')}`, ...LOG].join('\n'),
   sendState: noop,
   saveSession: (s) => { store.session = s; save(); },
-  titlebarColor: noop,
-  toggleFullscreen: noop,
+  titlebarColor: DESKTOP ? (c) => hostPost({ type: 'titlebar', color: c }) : noop,
+  toggleFullscreen: DESKTOP ? () => hostPost({ type: 'fullscreen' }) : noop,
+  windowControl: DESKTOP ? (action) => hostPost({ type: 'window', action }) : undefined,
+  onWindowState: DESKTOP ? (cb) => window.chrome?.webview?.addEventListener('message', (e) => { if (e.data?.type === 'windowState') cb(e.data); }) : undefined,
   onMediaAction: noop,       // handled through navigator.mediaSession above
   onDownload: noop,
   onWinState: noop,
   onDuck: noop
 };
+// The Windows app finds its output device the desktop way (in the shared UI), not through the
+// phone's native output reporting.
+if (DESKTOP) {
+  // Local music: the C# host's port of the desktop app's local library (Web/WebLocalFiles.cs);
+  // files play from /_soncle/local/<id>, like mstream:// did on the desktop app.
+  Object.assign(api, {
+    localFolders: () => Soncle.localFolders(),
+    localAddFolder: () => Soncle.localAddFolder(),
+    localRemoveFolder: (dir) => Soncle.localRemoveFolder({ dir }),
+    // the page expects the scanned list back (as the desktop app's local.scan() gives); the host
+    // answers with a count, so read the list after it
+    localScan: async () => { await Soncle.localScan(); return Soncle.localTracks(); },
+    localTracks: () => Soncle.localTracks(),
+    localOpen: (paths) => Soncle.localOpen({ paths: paths || [] }),
+    // drag and drop: the page can't see a dropped file's path in WebView2, so the File objects
+    // themselves go to the host (postMessageWithAdditionalObjects), which reads their paths
+    localOpenFiles: (files) => Soncle.localOpenFiles({ files }),
+    localPending: () => Soncle.localPending(),
+    localReveal: (id) => Soncle.localReveal({ id }),
+    // VC Broadcast recordings: written to Videos\Soncle Broadcasts as they record (hybrid MP4)
+    recOpen: (name) => Soncle.recOpen({ name }),
+    recWrite: (id, data) => Soncle.recWrite({ id, data }),
+    recPatch: (id, offset, data) => Soncle.recPatch({ id, offset, data }),
+    recClose: (id) => Soncle.recClose({ id }),
+    recText: (name, text) => Soncle.recText({ name, text }),
+    recReveal: (path) => Soncle.recReveal({ path }),
+    // live VC broadcast: High priority for Soncle and its WebView2 processes, no throttling, PC awake
+    broadcastMode: (on) => Soncle.broadcastMode({ on: !!on }),
+    // installed app updates (Velopack): state, check now, restart into a downloaded version
+    updateState: () => Soncle.updateState(),
+    updateCheck: () => Soncle.updateCheck(),
+    updateApply: () => Soncle.updateApply(),
+    showActive: (on) => Soncle.showActive({ on: !!on }),
+    onUpdateReady: (fn) => { Soncle.addListener('updateReady', fn); },
+    onLocalProgress: (fn) => { Soncle.addListener('localProgress', fn); },
+  });
+  // Local files never go to YouTube: the desktop app answered these itself for lc_ ids (src/main.mjs).
+  const isLocalId = (id) => /^lc_[0-9a-f]{16}$/.test(String(id || ''));
+  const yt = { prefetch: api.prefetch, upNext: api.upNext, related: api.related, rate: api.rate, songInfo: api.songInfo };
+  Object.assign(api, {
+    prefetch: async (id) => {
+      if (!isLocalId(id)) return yt.prefetch(id);
+      const t = (await Soncle.localTracks().catch(() => [])).find((x) => x.id === id);
+      if (!t) throw new Error('File not found — it may have been moved or deleted.');
+      return { client: 'LOCAL', lufs: t.loudnessDb != null ? -18 + t.loudnessDb : null, offline: true };
+    },
+    upNext: (id, pl) => (isLocalId(id) ? Promise.resolve([]) : yt.upNext(id, pl)),
+    related: (id) => (isLocalId(id) ? Promise.resolve({ sections: [] }) : yt.related(id)),
+    rate: (id, like) => (isLocalId(id) ? Promise.resolve(false) : yt.rate(id, like)),
+    songInfo: (id) => (isLocalId(id) ? Promise.resolve(null) : yt.songInfo(id)),
+  });
+  const phoneSrcFor = api.srcFor;
+  api.srcFor = (t, bust) => (/^lc_[0-9a-f]{16}$/.test(t?.id || '') ? `https://host.soncle.local/_soncle/local/${t.id}${bust ? '?r=' + Date.now() : ''}` : phoneSrcFor(t, bust));
+  for (const k of ['audioOutput', 'onAudioOutput', 'bluetoothPermission', 'requestBluetoothPermission']) delete api[k];
+}
 let importCancelled = false;
 const importListeners = [];
 

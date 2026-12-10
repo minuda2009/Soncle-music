@@ -17,12 +17,12 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       # The version comes from uno/global.json.
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/setup-dotnet@v6
         with:
           global-json-file: uno/global.json
       - name: Build
         run: dotnet build uno/Soncle.sln -warnaserror
       - name: Test
-        run: dotnet test uno/Soncle.sln
+        run: dotnet test uno/Soncle.sln --blame-hang-timeout 5m   # a stuck test fails with its name instead of hanging the job

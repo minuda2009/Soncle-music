@@ -5,7 +5,7 @@ name: Windows preview
 # (docs/WINUI_PLAN.md §4, §10).
 on:
   push:
-    paths: ['uno/**', '.github/workflows/windows-preview.yml']
+    paths: ['uno/**', 'mobile/**', 'renderer/**', 'src/**', '.github/workflows/windows-preview.yml']
   workflow_dispatch:
 
 permissions:
@@ -22,15 +22,29 @@ jobs:
     # Bounds the job (restore, publish, pack); a hung build would hold the concurrency group.
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       # The SDK and the Uno.Sdk version come from uno/global.json.
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/setup-dotnet@v6
         with:
           global-json-file: uno/global.json
+      # The web UI the shell shows: the Android app's web layer, built for the desktop.
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: Build the web layer for Windows
+        working-directory: mobile
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          node build.mjs --desktop
       # A failure here fails the job before anything touches the release, so the windows-preview
       # link keeps pointing at the last good build.
+      # Every build gets a version that only goes up (the installer and updates need that).
+      - name: Version
+        id: ver
+        shell: pwsh
+        run: echo "version=0.9.${{ github.run_number }}" >> $env:GITHUB_OUTPUT
       - name: Publish the Soncle.Windows head
-        run: dotnet publish uno/heads/Soncle.Windows/Soncle.Windows.csproj -c Release -f net10.0-windows10.0.26100 -r win-x64 -p:Platform=x64 --self-contained true -p:WindowsPackageType=None -p:WindowsAppSDKSelfContained=true -p:PublishTrimmed=false -p:PublishReadyToRun=false -o publish
+        run: dotnet publish uno/heads/Soncle.Windows/Soncle.Windows.csproj -c Release -f net10.0-windows10.0.26100 -r win-x64 -p:Platform=x64 --self-contained true -p:WindowsPackageType=None -p:WindowsAppSDKSelfContained=true -p:PublishTrimmed=false -p:PublishReadyToRun=false -p:Version=${{ steps.ver.outputs.version }} -o publish
       - name: Pack the run-from-folder build
         shell: pwsh
         run: Compress-Archive -Path publish/* -DestinationPath Soncle-preview-win-x64.zip -Force
@@ -92,3 +106,44 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release create windows-preview Soncle-preview-win-x64.zip --prerelease --target $env:GITHUB_SHA --title "Soncle Preview (Windows, $env:GITHUB_REF_NAME)" --notes "Test build from $env:GITHUB_REF_NAME at $($env:GITHUB_SHA.Substring(0,7)). Unzip Soncle-preview-win-x64.zip and run Soncle.Windows.exe: it installs nothing, keeps its own data and leaves the normal Soncle app and its library untouched. Unsigned, so SmartScreen warns."
+      # Installer and updates (Velopack). Every build packs the installer (so it is tested before
+      # merge); only the Windows preview branch publishes it, so a branch under review never reaches
+      # installed apps. The feed is one release, "win-updates": the newest Setup.exe, the update feed
+      # (releases.win.json), the full package and a small delta per version.
+      - name: Pack the installer and update (Velopack)
+        shell: pwsh
+        run: |
+          $v = '${{ steps.ver.outputs.version }}'
+          dotnet tool install -g vpk --version 1.2.161
+          # the previous version, so this build ships as a small delta (none yet on the first run)
+          vpk download http --url 'https://github.com/${{ github.repository }}/releases/download/win-updates' -o Releases
+          if ($LASTEXITCODE -ne 0) { Write-Host 'no previous version: full package only' }
+          vpk pack -u SonclePreview -v $v -r win-x64 -p publish -e Soncle.Windows.exe --packTitle 'Soncle Preview' --packAuthors 'minuda2009' -o Releases
+          if ($LASTEXITCODE -ne 0) { throw 'vpk pack failed' }
+          if (-not (Test-Path Releases/SonclePreview-win-Setup.exe)) { Get-ChildItem Releases; throw 'no Setup.exe' }
+          Get-ChildItem Releases | Format-Table Name, Length
+      - uses: actions/upload-artifact@v7
+        with:
+          name: soncle-preview-setup
+          path: Releases/SonclePreview-win-Setup.exe
+          if-no-files-found: error
+      - name: Publish the installer and update
+        if: github.ref_name == 'openhands/uno-desktop-parity'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $R = '${{ github.repository }}'
+          gh release view win-updates -R $R *> $null
+          if ($LASTEXITCODE -ne 0) {
+            gh release create win-updates --prerelease -R $R --title 'Soncle Preview for Windows: installer and updates' --notes 'Install with SonclePreview-win-Setup.exe (per user, no admin rights; Start menu and desktop shortcuts; uninstall from Windows Settings > Apps). Installed copies update themselves from this release. Your library and settings stay in %LOCALAPPDATA%\Soncle Preview. Unsigned, so SmartScreen warns: More info > Run anyway.'
+            $global:LASTEXITCODE = 0
+          }
+          gh release upload win-updates (Get-ChildItem Releases -File).FullName --clobber -R $R
+          if ($LASTEXITCODE -ne 0) { throw 'upload failed' }
+          # keep the two newest full packages (deltas are small and stay, so older installs still step up)
+          $full = gh release view win-updates -R $R --json assets --jq '.assets[].name' | Where-Object { $_ -like '*-full.nupkg' } |
+            Sort-Object { [version](($_ -replace '^SonclePreview-', '' -replace '-full\.nupkg$', '')) } -Descending
+          $full | Select-Object -Skip 2 | ForEach-Object { gh release delete-asset win-updates $_ -y -R $R }
+          "Installer: https://github.com/$R/releases/download/win-updates/SonclePreview-win-Setup.exe (version ${{ steps.ver.outputs.version }})" | Out-File $env:GITHUB_STEP_SUMMARY -Append

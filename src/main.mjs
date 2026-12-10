@@ -92,6 +92,7 @@ try { if (fs.existsSync(logPath) && fs.statSync(logPath).size > 2e6) fs.rmSync(l
 const flog = (...a) => { const line = `[${new Date().toISOString()}] ${a.map((x) => (x instanceof Error ? x.stack : typeof x === 'string' ? x : JSON.stringify(x))).join(' ')}\n`; try { fs.appendFileSync(logPath, line); } catch {} if (!app.isPackaged) process.stdout.write(line); };
 potoken.setLogger((m) => flog('[potoken]', m));
 yt.setPoTokenProvider((id) => potoken.mint(id));
+yt.setSessionResetHook(() => potoken.reset());
 if (yt.setLogger) yt.setLogger((m) => flog('[yt]', m));
 flog(`Soncle ${app.getVersion()} starting (electron ${process.versions.electron})`);
 for (const m of carryLog) flog('[carry-over]', m);   // what was copied, or why not
@@ -598,7 +599,11 @@ handle('import:match', async (tracks) => {
     const r = await yt.search(q, 'song');
     return r.sections.flatMap((s) => s.items || []).filter((x) => x.type === 'song');
   };
-  return spotify.matchAll(tracks, searchSongs, { onProgress: (p) => send('import:progress', p), isCancelled: () => importCancel });
+  const searchVideos = async (q) => {
+    const r = await yt.search(q, 'video');
+    return r.sections.flatMap((s) => s.items || []).filter((x) => x.type === 'video' || x.type === 'song').map((x) => ({ ...x, isVideo: true }));
+  };
+  return spotify.matchAll(tracks, searchSongs, { onProgress: (p) => send('import:progress', p), isCancelled: () => importCancel, searchVideos });
 });
 handle('import:cancel', () => { importCancel = true; return true; });
 

@@ -227,6 +227,7 @@ export class Engine extends EventTarget {
       lim.port.onmessage = (e) => this.onMeters?.(e.data);
       this.panner.disconnect();
       this.panner.connect(lim).connect(ctx.destination);
+      if (this.recDest) lim.connect(this.recDest);   // a recording started before the limiter loaded
       this.comp.disconnect(); this.trim.disconnect();
       this.lim = lim;
       this.limiter = 'truepeak';
@@ -757,5 +758,13 @@ export class Engine extends EventTarget {
     g.linearRampToValueAtTime(Math.max(0.02, Math.min(1, level)), t + seconds);
   }
   setVolumeLevel(v) { this.opts.volume = v; this.opts.muted = false; this.applyVolume(); }
+  /** Mix an extra source (VC Broadcast's ambience bed) in at the master: volume, ducking and the limiter still follow. */
+  connectExtra(node) { if (!this.master) return false; node.connect(this.master); return true; }
+  /** The final output (after the limiter) as a MediaStream, for recording a show. */
+  outputStream() {
+    if (!this.ctx) return null;
+    if (!this.recDest) { this.recDest = this.ctx.createMediaStreamDestination(); (this.lim || this.trim).connect(this.recDest); }
+    return this.recDest.stream;
+  }
   restoreMaster() { this.applyVolume(); }
 }

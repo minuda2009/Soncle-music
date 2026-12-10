@@ -12,6 +12,10 @@
     <!-- The preview shares the shipping app's icon but nothing else: its own name, its own app id,
          installed side by side (docs/WINUI_PLAN.md §10). -->
     <ApplicationTitle>Soncle Preview</ApplicationTitle>
+    <!-- what Task Manager shows for the app process (its file description), instead of "Soncle.Windows" -->
+    <AssemblyTitle>Soncle</AssemblyTitle>
+    <Product>Soncle</Product>
+    <Company>minuda2009</Company>
     <ApplicationId>com.minuda2009.soncle.preview</ApplicationId>
     <ApplicationDisplayVersion>0.1.0</ApplicationDisplayVersion>
     <ApplicationVersion>1</ApplicationVersion>
@@ -40,11 +44,25 @@
     <ProjectReference Include="../../src/Soncle.Streams/Soncle.Streams.csproj" />
     <ProjectReference Include="../../src/Soncle.YouTube/Soncle.YouTube.csproj" />
     <ProjectReference Include="../../src/Soncle.App/Soncle.App.csproj" />
+    <!-- Lyrics (LRCLIB + LRC parsing). -->
+    <ProjectReference Include="../../src/Soncle.Services/Soncle.Services.csproj" />
   </ItemGroup>
 
   <ItemGroup>
     <!-- WASAPI output (Playback/WasapiAudioOutput.cs); MIT, pulls NAudio.Core (MIT). -->
     <PackageReference Include="NAudio.Wasapi" />
+    <!-- Installer and updates (Web/WebUpdates.cs, .github/workflows/windows-preview.yml); MIT. -->
+    <PackageReference Include="Velopack" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Soncle's web UI, built for the desktop by node mobile/build.mjs with the desktop flag (the Windows
+         workflow does it before publishing); served from web\ next to the exe by Web/WebShell.cs. -->
+    <None Include="../../../build/icon.ico" Link="tray.ico" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <None Include="../../../mobile/www-desktop/**/*"
+          Link="web/%(RecursiveDir)%(Filename)%(Extension)"
+          CopyToOutputDirectory="PreserveNewest"
+          CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>

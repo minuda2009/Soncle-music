@@ -134,7 +134,8 @@ export function parseTrackList(text, name = 'Imported playlist') {
   // plain text: one song per line, "Artist - Title" or "Title"
   const tracks = String(text).split(/\r?\n/).map((l) => l.replace(/^\s*\d+[.)]\s*/, '').trim()).filter(Boolean).map((l) => {
     const m = /^(.+?)\s+[-–—]\s+(.+)$/.exec(l);
-    return m ? { title: m[2].trim(), artists: [m[1].trim()], durationMs: 0 } : { title: l, artists: [], durationMs: 0 };
+    // "Artist - Title" is read first; matching also tries "Title - Artist" (fromText)
+    return m ? { title: m[2].trim(), artists: [m[1].trim()], durationMs: 0, fromText: true } : { title: l, artists: [], durationMs: 0 };
   });
   return { kind: 'text', name, cover: '', tracks };
 }
@@ -145,18 +146,47 @@ export const norm = (s) => String(s || '').normalize('NFKD').replace(/[̀-ͯ]/g,
   .replace(/\s+-\s+(.*remaster.*|.*version.*|.*edit.*|live.*|mono|stereo)$/g, ' ')
   .replace(/&/g, ' and ').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 const tokens = (s) => new Set(norm(s).split(' ').filter(Boolean));
-function sim(a, b) {
-  const A = tokens(a), B = tokens(b);
-  if (!A.size || !B.size) return 0;
-  let inter = 0; for (const x of A) if (B.has(x)) inter++;
-  return inter / Math.max(A.size, B.size) * 0.6 + inter / Math.min(A.size, B.size) * 0.4;
+// Romanised Sinhala / Tamil / Hindi is spelt many ways (Priyawee · Priyawi, Hedakari · Hadakarai,
+// Aadariye · Adariye): compare a sound skeleton, and allow a small edit distance on long words.
+export function skel(w) {
+  return String(w).replace(/aa/g, 'a').replace(/(ee|ii)/g, 'i').replace(/(oo|uu)/g, 'u').replace(/w/g, 'v')
+    .replace(/([tdpbkgsc])h/g, '$1').replace(/(.)\1+/g, '$1');
 }
+function lev(a, b) {
+  if (a === b) return 0;
+  let prev = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    const cur = [i];
+    for (let j = 1; j <= b.length; j++) cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    prev = cur;
+  }
+  return prev[b.length];
+}
+const wordEq = (x, y) => {
+  if (x === y) return true;
+  const a = skel(x), b = skel(y);
+  if (a === b) return true;
+  const n = Math.min(a.length, b.length);
+  return n >= 4 && /^[a-z]+$/.test(a + b) && lev(a, b) <= Math.floor(n / 4);
+};
+function sim(a, b) {
+  const A = [...tokens(a)], B = [...tokens(b)];
+  if (!A.length || !B.length) return 0;
+  const used = new Set();
+  let inter = 0;
+  for (const x of A) { const j = B.findIndex((y, k) => !used.has(k) && wordEq(x, y)); if (j >= 0) { used.add(j); inter++; } }
+  return inter / Math.max(A.length, B.length) * 0.6 + inter / Math.min(A.length, B.length) * 0.4;
+}
+const latin = (s) => /[a-z]/i.test(s || '');
 export function scoreCandidate(want, c) {
-  const titleS = norm(want.title) === norm(c.title) ? 1 : sim(want.title, c.title);
+  let titleS = norm(want.title) === norm(c.title) ? 1 : sim(want.title, c.title);
+  // the candidate's title is in Sinhala (or another script) and ours is romanised: we can't compare,
+  // so the artist decides and the match is marked for checking
+  if (titleS < 0.45 && latin(want.title) && !latin(c.title)) titleS = 0.45;
   const wa = (want.artists || []).map(norm).filter(Boolean);
   const ca = (c.artists || []).map((a) => norm(a.name || a)).filter(Boolean);
   let artistS = wa.length ? 0 : 0.5;
-  for (const x of wa) for (const y of ca) if (x === y || (x.length > 3 && (x.includes(y) || y.includes(x)))) artistS = 1;
+  for (const x of wa) for (const y of ca) if (x === y || (x.length > 3 && (x.includes(y) || y.includes(x))) || sim(x, y) >= 0.99) artistS = 1;
   if (artistS < 1 && wa.length && ca.length) artistS = Math.max(...wa.map((x) => Math.max(...ca.map((y) => sim(x, y))))) * 0.8;
   let durS = 0.5;
   if (want.durationMs && c.duration) { const d = Math.abs(want.durationMs / 1000 - c.duration); durS = d <= 3 ? 1 : d <= 10 ? 0.7 : d <= 30 ? 0.3 : 0; }
@@ -167,7 +197,14 @@ export function scoreCandidate(want, c) {
  * @param {Array} tracks        wanted tracks
  * @param {Function} searchSongs async (query) => candidate songs [{id,title,artists,duration,isVideo}]
  */
-export async function matchAll(tracks, searchSongs, { onProgress = () => {}, concurrency = 4, isCancelled = () => false } = {}) {
+/** The best score over the ways a wanted track can be read ("Artist - Title" lines may be "Title - Artist"). */
+export function scoreBest(t, c) {
+  let s = scoreCandidate(t, c);
+  if (t.fromText && (t.artists || []).length === 1) s = Math.max(s, scoreCandidate({ ...t, title: t.artists[0], artists: [t.title] }, c));
+  return s;
+}
+const bare = (s) => String(s || '').replace(/\s*[([].*?[)\]]/g, ' ').replace(/\s+[-–—]\s+.*$/, '').trim();
+export async function matchAll(tracks, searchSongs, { onProgress = () => {}, concurrency = 4, isCancelled = () => false, searchVideos = null } = {}) {
   const results = new Array(tracks.length);
   let done = 0;
   const queue = tracks.map((t, i) => [t, i]);
@@ -176,11 +213,19 @@ export async function matchAll(tracks, searchSongs, { onProgress = () => {}, con
       const [t, i] = queue.shift();
       let best = null, bestScore = 0;
       const q = [t.title, (t.artists || [])[0]].filter(Boolean).join(' ');
-      for (const query of [q, t.title]) {
+      const tries = [[searchSongs, q], [searchSongs, t.title]];
+      if (bare(t.title) && bare(t.title) !== t.title) tries.push([searchSongs, bare(t.title)]);
+      if (searchVideos) tries.push([searchVideos, q]);   // many songs are only uploaded as videos
+      const seenQ = new Set();
+      for (const [search, query] of tries) {
+        if (seenQ.has(search === searchSongs ? 's' + query : 'v' + query)) continue;
+        seenQ.add(search === searchSongs ? 's' + query : 'v' + query);
+        if (search === searchVideos && bestScore >= 0.6) break;
         let cands = [];
-        try { cands = await searchSongs(query); } catch { cands = []; }
-        for (const c of cands.slice(0, 8)) { const s = scoreCandidate(t, c); if (s > bestScore) { best = c; bestScore = s; } }
-        if (bestScore >= 0.72 || !(t.artists || []).length) break;
+        try { cands = await search(query); } catch { cands = []; }
+        for (const c of cands.slice(0, 8)) { const s = scoreBest(t, c); if (s > bestScore) { best = c; bestScore = s; } }
+        if (bestScore >= 0.72) break;
+        if (!(t.artists || []).length && search === searchSongs && query === t.title && bestScore >= 0.6) break;
       }
       results[i] = { want: t, match: bestScore >= 0.5 ? best : null, score: Math.round(bestScore * 100) / 100, unsure: bestScore >= 0.5 && bestScore < 0.7 };
       done++;

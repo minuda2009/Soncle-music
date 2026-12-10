@@ -8,6 +8,10 @@ public partial class App : Application
 {
     public App()
     {
+        // Installer and update hooks (Velopack) run first: installing, updating and uninstalling start
+        // the app with special arguments and expect it to do that job and exit, before any window.
+        // A copy run from a folder (no installer) passes straight through.
+        Velopack.VelopackApp.Build().Run();
         InitializeComponent();
     }
 
@@ -26,16 +30,8 @@ public partial class App : Application
         // in MainPage draws the same string. Unpackaged, it otherwise comes from the exe, so set it
         // to the name the preview installs/runs under (docs/WINUI_PLAN.md §10).
         MainWindow = new Window { Title = WindowTitle };
+        // Mica behind the page (the page decides how much shows, like the desktop app's setting)
         WindowChrome.UseMica(MainWindow);
-        try
-        {
-            MediaControls = WindowChrome.UseMediaSession(MainWindow);
-        }
-        catch (Exception e)
-        {
-            // the app plays without a media session; it must not fail to open over one
-            System.Diagnostics.Trace.WriteLine($"Soncle media-session-unavailable {e.GetType().Name}");
-        }
 
         if (MainWindow.Content is not Frame rootFrame)
         {
@@ -50,6 +46,7 @@ public partial class App : Application
         }
 
         MainWindow.SetWindowIcon();
+        Soncle.Windows.Web.WindowPlacement.Restore(MainWindow);
         MainWindow.Activate();
     }
 

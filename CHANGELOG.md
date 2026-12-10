@@ -1,5 +1,311 @@
 # Changelog
 
+## Unreleased: Windows app — updates install by themselves
+
+- **Silent updates.** Soncle looks for updates shortly after it starts and every 2 hours, downloads
+  them in the background and installs them without asking: as Soncle closes (the next start is the
+  new version), or, if it sits hidden in the tray with nothing played for 30 minutes, right away,
+  going straight back to the tray. A short "Soncle updated to …" note says when it happened.
+- **Never at a bad moment.** Not while music plays, not while the window is open (except when you
+  close it), not during a broadcast or a rehearsal.
+- Settings > About > Updates still checks on demand and can restart into a downloaded update now.
+
+## Unreleased: VC plans you can actually arrange; on-air background you can change
+
+- **Plan editor.** "Edit order" in the rehearsal bar (or "Edit the plan" in a plan's menu in
+  Playlists) shows the whole show as a list: the clock time each item starts at, its role (song,
+  jingle, outro, sleep), title, artist and length. Move items with the ⠿ handle, the ↑ ↓ buttons or
+  Alt+↑/↓; remove them; between any two: "Hear transition" (jumps to just before the blend) and
+  "+ Jingle". While rehearsing, "Play from here" on any row. Changes save as you go and, when the
+  plan is playing, apply to the queue without interrupting the song on air. Read-only during a live
+  show.
+- **On-air background.** A Background button in the broadcast bar, or right-click the on-air
+  screen, changes the picture at any time (it fades over). Soncle remembers the picture after a
+  restart; "Use cover art" goes back to the song's cover.
+- **Duplicate plan.** A plan's menu can copy it into a new plan (dated today, starting from the
+  top), so the next show starts from the last one while the aired plan stays as it was.
+
+## Unreleased: "Playing" but silent — playback recovers on its own
+
+- **Frozen-song guard.** If a song says it's playing but its time hasn't moved for 8 seconds, Soncle
+  reloads it from the same spot (twice at most, then treats it as a failed song). A paused audio
+  output is woken up first.
+- **Songs in memory are safer (Windows).** The song cache now drops the least recently used song
+  instead of the oldest-added one, holds 10, and a dropped song keeps its source for 10 minutes, so
+  loading songs ahead can never pull the song that's playing out from under it.
+- **Plans resume sensibly.** A plan saved right at the end of a song starts that song again rather
+  than a second before its end.
+- **Better diagnosis (Windows).** The page's errors and warnings now go into soncle.log (a few a
+  minute, web addresses without their query, so no stream signatures or tokens).
+
+## Unreleased: Windows app — installer and automatic updates
+
+- **Setup.exe.** Soncle Preview now installs like a normal app: per user, no admin rights, Start
+  menu and desktop shortcuts, listed in Windows Settings > Apps to uninstall. Your library and
+  settings stay where they were (%LOCALAPPDATA%\Soncle Preview), so nothing is lost.
+- **Updates on their own.** The installed app looks for a new version shortly after it starts and
+  every 6 hours, downloads it in the background (usually only the changes) and offers "Restart".
+  Not now? It is applied the next time Soncle starts. Settings > About > Updates checks on demand.
+- **Never during a broadcast.** No checks, downloads or restarts while a show is live; a ready update
+  is offered when the show ends.
+- Every Windows build has a version (0.9.N). The run-from-folder zip still exists for testing but
+  does not update itself.
+
+## Unreleased: VC on-air screen — channel logo
+
+- The Vibes of Ceylon logo sits small and slightly faded in the top-right corner of the on-air
+  screen, like a TV channel's mark. White lines only (the black is transparent), so it suits any
+  background.
+- **4K.** The on-air screen scales with the window: at 3840×2160 the logo, the song text and the
+  snow look the same as at 1080p, only sharper (they used to stop growing at 1080p sizes). The logo
+  is now 768 px.
+
+## Unreleased: VC Broadcast — smoother live shows
+
+- **Songs ready before they're needed.** During a show the next three songs are looked up,
+  downloaded whole and measured while the current one plays, one at a time so the song playing now
+  never competes for the connection. Skips and re-orders restart the run from the new position.
+- **Top priority while live (Windows app).** Soncle and every WebView2 process it runs (the sound
+  plays there) get High priority and are taken out of Windows' power throttling ("efficiency
+  mode"); Windows is asked again every 30 seconds and whenever those processes change. The PC and
+  display stay awake, and a minimised Soncle keeps its memory and is never suspended. All back to
+  normal when the show ends. (High, not Realtime: Realtime can starve the audio stack and OBS.)
+
+## Unreleased: VC Broadcast — plan a show over a few days, then go live
+
+- **Plan first.** "Play as VC broadcast" can now start a plan (on by default). Soncle arranges the
+  show and saves it as a local playlist ("… · VC plan …"). Listen over a few days and drag songs and
+  jingles around in the queue, remove or add: every change and the song you stopped at are saved.
+- **Continue planning** from the plan's menu in Playlists picks up at the song you left.
+- **Hear transition** jumps to just before the blend into the next song, to check how two songs
+  meet without listening to both in full.
+- **Go live** plays the saved plan exactly from the first song, with jingles, ambience, the on-air
+  screen and recording. Plans never re-arrange themselves.
+- **Live shows lock playback.** Pause, skip, previous, seek, shuffle, repeat and starting something
+  else are off during a live broadcast: buttons, keyboard shortcuts, media keys, tray and the
+  Windows media popup. "End show" (with a confirmation) unlocks them. Rehearsals keep every control.
+- **Minimal on-air screen.** Only the song (title · artist) and, smaller and quieter, the next one,
+  in the lower-left corner. No show title, no labels; a jingle shows nothing.
+
+## Unreleased: dependency updates (from Dependabot)
+
+- youtubei.js 18.2.0 → 18.3.0 (desktop and phone), music-metadata 12 → 13 (local files),
+  Electron 45.0 → 45.7.
+- GitHub Actions: checkout v7, setup-node v7, setup-dotnet v6, upload-artifact v7,
+  download-artifact v8 in every workflow.
+- Not yet: Capacitor 9 (the Android app). It needs a real migration (AGP 9, Gradle 9, Node 24 for
+  the CLI, every plugin at once) and a test on the phone, so it gets its own change.
+## Unreleased: Songs play again when YouTube distrusts Soncle's session
+
+- **What happened.** Soncle kept the same YouTube visitor id forever. Once YouTube flagged it, every
+  start reused it: "Sign in to confirm you're not a bot" and HTTP 403 on every song, while YouTube
+  Music played fine in a browser on the same connection.
+- **The fix.** When every way of getting a song fails like that, Soncle gets a fresh session (new
+  visitor id, new tokens) and tries the song again, at most once every 10 minutes.
+- **No more hammering.** If YouTube still refuses, Soncle stops asking for 3 minutes and says so,
+  instead of trying every song in the queue eight ways (around 80 requests a minute). Local files keep
+  playing.
+- **Tokens the right way round.** The player request now gets the token bound to the song and the
+  stream the token bound to the visitor id first (it was the reverse, with the right order only as
+  the retry), which halves the requests per song.
+- **Player check.** A scheduled CI job checks every 6 hours that youtubei.js still solves YouTube's
+  current player, so a YouTube player change shows up before songs stop playing.
+
+## Unreleased: VC Broadcast — fixes from a bug check
+
+- The ambience now really fades out at the end of a show. Before, it faded and then came back
+  up for a moment and cut off.
+- Ending a show and starting a new one straight away no longer loses the new show's bar and clock.
+- The show wraps up when the last song has actually finished, even if you pause near the end.
+- After "End show" the ambience doesn't start again if you keep playing the same queue.
+- An outro jingle is kept for the end of the show only; it could also be placed mid-show and
+  leave a gap there.
+- A recording started in the middle of a song now has that song as its first chapter
+  (it was missing, and a mid-show jingle could be named "Intro").
+- A very short recording (under two seconds) is no longer empty.
+- If the recordings folder can't be written, the recording is kept in memory and saved as a
+  download instead of failing at the end; a write error mid-show is shown at once and what was
+  recorded stays playable.
+- CI: a stuck C# test now fails after 5 minutes with its name instead of hanging the job.
+
+## Unreleased: VC Broadcast — the full show
+
+- **Broadcast bar.** While a VC broadcast plays, a small bar shows the show clock with
+  On-air screen, Record, Chapters and End show.
+- **On-air screen for OBS.** A full-window view with your background image (or the cover art),
+  slowly drifting, falling snow, the Vibes of Ceylon mark, the show title, now playing and up
+  next, fading between songs. Esc leaves it.
+- **Record the show, as a hybrid MP4** (like OBS's Hybrid MP4). Soncle records its own final mix
+  (after the limiter) as AAC 256 kbps in MP4. In the Windows app it goes straight to
+  `Videos\Soncle Broadcasts` as it records, saved every two seconds, so a crash or power cut keeps
+  everything up to that moment and the file still plays. When you stop, the file gets its full
+  length and the chapters built in (VLC, mpv and MPC-HC show them), plus a chapters `.txt` for the
+  YouTube description next to it. The recording pauses with the music, and leaving the show
+  saves it instead of throwing it away. Where MP4 recording isn't available it falls back to WebM.
+- **Chapters.** YouTube description timestamps as the show plays: "Intro" at 0:00, one line per
+  song (jingles fold into the next song), the sleep section as one chapter.
+- **Show structure.** A jingle with "outro", "sign off", "goodnight" or "closing" in its name
+  closes the songs, before the sleep section. At the very end the ambience fades and the
+  recording stops by itself.
+## Unreleased: Soncle Preview for Windows — tray and media keys work
+
+- **Play, Pause, Next and Previous in the tray menu work**, and the menu shows Play or Pause to
+  match. Windows' media controls (media keys, the volume flyout) get the song too. The Windows
+  app never connected the page to these: that part only ran on Android.
+
+## Unreleased: Import finds more songs
+
+- **Romanised Sinhala (and Tamil/Hindi) spellings match each other**: Priyawee · Priyawi,
+  Hedakari · Hadakarai, Aadariye · Adariye, w/v, th/t, doubled letters.
+- **"Title - Artist" lines work** as well as "Artist - Title".
+- **Songs whose title on YouTube Music is in Sinhala script** are offered (marked "check this")
+  when the artist matches, instead of being missed.
+- **Video uploads are searched when no song fits**, and a title with extra words in brackets is
+  searched once more without them. Ported to `Soncle.Services` (Import.cs).
+
+## Unreleased: VC Broadcast — cut to length, sleep section
+
+- **Cut a big playlist to the length you want.** The broadcast dialog asks how many minutes of songs;
+  after measuring, Soncle drops the songs that fit a calm show worst until it fits: the same song
+  twice (cover and original), live takes, the liveliest songs, a fourth song or more by one artist,
+  songs it couldn't measure. Seasonal songs (cold, mist, winter, Christmas) are kept longer.
+- **Sleep section.** Tracks in a local playlist with "Sleep" in its name play on after the songs for
+  the minutes you choose, shuffled, each coming back here and there but never twice in a row.
+
+## Unreleased: VC Broadcast — measured first, nothing pinned; Windows songs play from memory
+
+- **Every song is measured before a broadcast starts.** A "Getting the broadcast ready" step measures
+  tempo, key and energy for each song and the loudness of local files (EBU R128, the whole file), so
+  the order and the levels are right from the first song. Streams use YouTube's own loudness
+  measurement. "Start now" skips the wait.
+- **No pinned first and last song.** The arrangement now picks the opener (the song that best fits
+  a gentle start) and the closer itself. Ported to `Soncle.Flow` (`PinFirst` / `PinLast`).
+- **Fewer delays and pauses on Windows.** Songs (streams and local files) load fully into memory
+  before they play, and the next song loads while the current one plays, so a song can't stall
+  halfway and the next one is ready for the crossfade. If loading fails, Soncle streams as before.
+
+## Unreleased: Soncle Preview for Windows — crossfades are smooth again
+
+- **No more hard cut 10 seconds before the end of a song.** When the player refuses the app's
+  stream proxy outright ("no supported source"), Soncle stops using the proxy for the session again,
+  as before. Retrying it for every song made each crossfade fail when the next song started, so
+  playback jumped to it with a loud cut.
+
+## Unreleased: Soncle Preview for Windows — local files play from memory
+
+- **Local files and jingles play on Windows.** The Windows app's player wouldn't load local files
+  from the app's own file server (it can read them, but the audio element refuses that answer), so
+  local songs, VC Broadcast jingles and the ambience bed now play from an in-memory copy instead.
+  The log also records each local file served and the player's reason whenever it refuses a song.
+
+## Unreleased: Soncle Preview for Windows — local files load in the player
+
+- **Local files play in the Windows app.** The player said "no supported source" for local files:
+  the app's file server sent pieces without their length, and answered a plain request for a file
+  over 8 MB with a piece instead of the whole file. It now sends the length (as the stream proxy
+  does) and the whole file for plain requests up to 64 MB.
+
+## Unreleased: Soncle Preview for Windows — local files play
+
+- **Local files play.** The Windows app looked every song up on YouTube before playing it, local
+  files included, so they failed with "This video is unavailable". Local files now skip YouTube
+  (song lookup, radio, related, likes, song info), as in the desktop app.
+- **Faster starts, fewer pauses.** When one song couldn't play through the app's native stream proxy,
+  Soncle switched the proxy off for the rest of the session and played every later song through the
+  slower in-page path, which starts slower and can stall. Now only that song falls back; the proxy
+  is switched off only after 3 failures within 10 minutes. The log also records the player's own
+  error, so the first-song failure can be tracked down.
+- **Play as VC broadcast asks first:** re-arrange the songs for the best flow, or keep your own
+  order (jingles and the ambience bed come either way).
+
+## Unreleased: Soncle Preview for Windows — local files show up, drag and drop works
+
+- **Local files show up after adding a folder.** The scan found the files, but the Windows app
+  answered with a count where the page expected the list, so Local files stayed empty.
+- **Dropping audio files (or a folder of them) on the window plays them.** WebView2 doesn't tell
+  the page where a dropped file lives, so drops did nothing; the files now go to the C# host
+  (WebView2's `postMessageWithAdditionalObjects`), which reads their paths and opens them.
+
+## Unreleased: VC Broadcast — play a playlist as a radio-style show
+
+- **Play as VC broadcast** (right-click a local playlist). Songs are arranged with Flow's tempo, key
+  and energy analysis so each crossfade lands well; the first and last song stay where you put them.
+  The rest is re-arranged as more songs are measured, just like Flow radio.
+- **Jingles** from a local playlist named "…Jingles…" play every 3–7 songs, at the handover that
+  needs a bridge most, picking the jingle whose energy fits the songs around it and never the same
+  one twice in a row. A jingle with "Intro" in its title opens the show.
+- **Ambience bed**: files in a local playlist named "…Ambience…", "…Fireplace…" or "…Bed…" loop quietly
+  under everything (mixed before the limiter, so it still follows volume and never clips) and dip
+  while a jingle plays.
+- **Smarter arranging for curated playlists** (the playlist-curation playbook, built into Flow):
+  one energy shape for the whole set (gentle start, warm peak about two-thirds in, calm finish),
+  the theme's core songs (carols, "Naththal"…) gathered around the middle, recordings decades apart
+  kept from blending into each other, and live takes kept away from crossfades. After Flow's
+  song-by-song pass, the whole order is polished at once, so the leftovers no longer pile up at the
+  end. Ported to C# too (`Soncle.Flow`), matching the JS exactly.
+- **Import Chosic CSV…** (same menu): use the CSV from Chosic's playlist analyzer for BPM, key and
+  energy instead of waiting for Soncle's own analysis. Soncle reads the file you export; it doesn't
+  scrape Chosic.
+
+## Unreleased: Soncle Preview for Windows runs the full Soncle UI (C# shell + WebView2)
+- Soncle Preview for Windows: the mini player works (a small always-on-top window, as in 1.0.0),
+  and "Keep running in the tray" works: closing the window keeps music playing, and the tray icon
+  has Play/Pause, Next, Previous, Show Soncle and Quit.
+- Soncle Preview for Windows: changing any setting no longer turns Mica and the tray option off.
+- Soncle Preview for Windows: songs should start faster. BotGuard (YouTube's anti-bot tokens)
+  starts with the app instead of on the first song, the next song starts downloading early as on
+  the phone, and a fallback no longer looks a song up twice. Each song's lookup time goes to the log.
+- Soncle Preview for Windows: Task Manager lists the app as "Soncle" instead of "Soncle.Windows".
+- Soncle Preview for Windows: the hidden page that makes YouTube's anti-bot tokens now runs inside
+  Soncle's own browser (a private profile of its own) instead of starting a second browser with its
+  own GPU and network processes.
+- Soncle Preview for Windows: if a song won't start through the new native stream proxy, Soncle
+  now plays it through the in-page streaming path instead of failing ("no supported source"), and
+  writes the reason to its log. "Playing from" in Now Playing no longer sits under the window buttons.
+- Soncle Preview for Windows: minimise, maximise and close now respond to one click. They sat on top
+  of the page's drag area, so a click was taken as a title-bar click and two as a double-click
+  (restore). The app now draws its own buttons. Clicking into the window from another app also
+  reaches the page first time.
+- Soncle Preview for Windows: no more black window after a long minimise. The memory saver now waits
+  20 s before suspending, wakes on every restore or activation, and reloads the page if it won't resume.
+- Soncle Preview for Windows: Mica + acrylic. Mica stays behind the whole window; menus, the queue
+  panel and dialogs now use acrylic (a tinted blur of what's behind them). Turning off Mica turns off
+  both. The 1.0.0 desktop app and Android are unchanged.
+
+- **The Windows preview is now the whole Soncle app.** A small native C# window (Uno / WinUI 3)
+  shows the same web UI the Android app runs, in WebView2: Home, Explore, search, albums, artists,
+  playlists, Now Playing with lyrics, the queue, Sound, Settings — everything you know.
+- **No Electron, no bundled Chromium, no Node.** WebView2 comes with Windows. The C# shell serves
+  the app's files, makes its web requests natively (like the Android app does, so YouTube, LRCLIB
+  and AutoEq work without browser limits), and handles the window: the page's own title bar drags
+  the window, double-click maximises, full screen, links open in your browser.
+- This is the first step of the hybrid plan: the UI stays as it is, and native parts (audio
+  engine, devices, notifications, sign-in) move into C# one at a time, measured as they go.
+- PO tokens come from BotGuard in a hidden WebView2 run by the C# host (the Android app does the
+  same natively), so songs play with the same stream clients as the desktop app.
+- Requests connect directly and IPv4-first, like the desktop app (Node), so a leftover system
+  proxy or half-set-up IPv6 can't make them hang.
+- **Your library comes along.** On its first start the preview copies the desktop app's library
+  (liked songs, playlists, history, settings, Flow data) from `%APPDATA%\Soncle`. Copy only; the
+  desktop app is untouched and you sign in again.
+- **Media keys and Windows' media controls** work, through the native C# media session.
+- **Local files** are back, on the C# port of the desktop app's local library (TagLib tags, cover
+  art, folders, rescans, "open files", Explorer's "Open with"); your folders come over from the
+  desktop app on the first start.
+- **Lighter and steadier:** the WebView2 engine runs trimmed (no translate, autofill, sync,
+  component updates or background networking; one page process), trims its memory when the window
+  is minimised and is suspended outright when minimised with nothing playing.
+- **Snappier:** the app's own files load through WebView2's fast local-folder path, and only real
+  requests (YouTube, lyrics, local music) go through the C# host, on their own internal address,
+  without CORS preflights. Mica is back behind the sidebar and player bar, as on the desktop app.
+- **Songs stream natively:** a C# port of the Android app's stream proxy downloads each song in the
+  background in 1 MB pieces and hands the player a normal seekable file, refreshing an expired
+  link on its own: quicker starts and seeks, no work for the page while a song loads.
+- The window opens where and as big as you left it (maximised too), and the taskbar shows the
+  song that's playing, like the desktop app.
+- For now the preview keeps its library inside its own WebView profile, and has no sign-in or downloads yet. A log is kept at
+  `%LOCALAPPDATA%\Soncle Preview\soncle.log`. The Electron and Android apps are unchanged.
+
 ## Unreleased: C# app — local files and Discord ported, all of `uno/`'s planned libraries done
 
 - **The C# port of Soncle's services is finished.** `Soncle.Services` now also has the **local

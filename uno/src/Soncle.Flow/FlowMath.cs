@@ -5,7 +5,10 @@ using Soncle.Core.Models;
 namespace Soncle.Flow;
 
 /// <summary>A candidate track for Flow radio (the fields the planner uses).</summary>
-public sealed record FlowTrack(string Id, string Title = "", double Duration = 0, string? AlbumName = null, string? ArtistName = null);
+public sealed record FlowTrack(string Id, string Title = "", double Duration = 0, string? AlbumName = null, string? ArtistName = null, int Year = 0);
+
+/// <summary>A theme that should sit around position <c>At</c> (0..1) of a curated set (see <c>themes</c> in flow.js).</summary>
+public sealed record FlowTheme(Func<FlowTrack, bool> Match, double At, double Spread = 0.1, double Pull = 1.6);
 
 
 /// <summary>Listening context, like Spotify's time-of-day moods (see <c>contextFor</c>).</summary>
@@ -30,6 +33,17 @@ public sealed record FlowOptions
     public bool HoldUnmeasured { get; init; }
     /// <summary>Songs given up on (failed to measure), so they are not counted as pending.</summary>
     public IReadOnlySet<string>? Failed { get; init; }
+    /// <summary>Curated sets: position (0..1) → target energy; replaces the time-of-day pull.</summary>
+    public Func<double, double>? Arc { get; init; }
+    /// <summary>Curated sets: themes kept around a point of the set (e.g. carols in the middle).</summary>
+    public IReadOnlyList<FlowTheme>? Themes { get; init; }
+    /// <summary>Curated sets: release year of a track (0 = unknown), to keep eras together.</summary>
+    public Func<FlowTrack, int>? EraOf { get; init; }
+    /// <summary>Curated sets: push live takes (applause, spoken intros) to the end.</summary>
+    public bool AvoidLive { get; init; }
+    /// <summary>RefineSet: keep the first / last track where it is (default true).</summary>
+    public bool PinFirst { get; init; } = true;
+    public bool PinLast { get; init; } = true;
 }
 
 /// <summary>One planned step: the chosen track and the transition score/confidence.</summary>
@@ -150,6 +164,7 @@ public static partial class FlowMath
         var rel = new Dictionary<string, double>();
         for (var i = 0; i < pool.Count; i++) rel[pool[i].Id] = 1 - i / (double)Math.Max(1, pool.Count);
         var left = pool.Where(t => t.Id != seed.Id).ToList();
+        var total = left.Count;
         var result = new List<FlowStep>();
         var prev = seed; var prevF = seedF;
         var recentArtists = new List<string>();
@@ -167,7 +182,28 @@ public static partial class FlowMath
                 var tcs = TempoCompat(seedF.Bpm, cf.Bpm);
                 if (tcs is not null && tcs < 0.6) s -= (0.6 - tcs.Value) * band * 2.5;
             }
-            if (ctx is not null)
+            // a planned shape for a whole set (curated playlists): energy follows an arc instead of the clock
+            if (o.Arc is not null)
+            {
+                var ea = EnergyOf(c, cf);
+                var pos = total > 1 ? step / (double)(total - 1) : 0;
+                s -= Math.Abs(ea.E - o.Arc(pos)) * 0.45 * ea.C;
+            }
+            if (o.Themes is not null)
+                foreach (var th in o.Themes)
+                {
+                    if (!th.Match(c)) continue;
+                    var pos = total > 1 ? step / (double)(total - 1) : 0;
+                    var d = Math.Abs(pos - th.At) - th.Spread;
+                    s -= d > 0 ? d * th.Pull : -0.05;
+                }
+            if (o.EraOf is not null)
+            {
+                var ya = o.EraOf(p); var yb = o.EraOf(c);
+                if (ya != 0 && yb != 0) s -= Math.Min(0.12, Math.Max(0, Math.Abs(ya - yb) - 8) * 0.006);
+            }
+            if (o.AvoidLive && IsLive(c)) s -= 0.15;
+            if (ctx is not null && o.Arc is null)
             {
                 var e = EnergyOf(c, cf);
                 var pull = Math.Min(1, 0.4 + step / 10.0) * e.C;

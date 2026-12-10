@@ -144,10 +144,12 @@ public sealed class StreamResolver
         if (spec.Pot)
         {
             if (_pot is null) throw new InvalidOperationException("no PO token provider");
+            // the player request's token is bound to the video id, the stream (GVS) token to the
+            // visitor id (src/yt.mjs); the other way round stays as the fallback
             var visitor = "";
-            var a = await _pot(visitor, ct);
-            var b = await _pot(videoId, ct);
-            (playerPot, streamPot) = swapPot ? (b, a) : (a, b);
+            var forVideo = await _pot(videoId, ct);
+            var forVisitor = await _pot(visitor, ct);
+            (playerPot, streamPot) = swapPot ? (forVisitor, forVideo) : (forVideo, forVisitor);
         }
         var info = await _client.GetPlayerAsync(videoId, spec.Client, playerPot, ct);
         if (info.Status.Length > 0 && info.Status != "OK") throw new InvalidOperationException(info.Reason ?? info.Status);
