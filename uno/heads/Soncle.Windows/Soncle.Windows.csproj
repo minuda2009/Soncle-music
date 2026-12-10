@@ -51,6 +51,8 @@
   <ItemGroup>
     <!-- WASAPI output (Playback/WasapiAudioOutput.cs); MIT, pulls NAudio.Core (MIT). -->
     <PackageReference Include="NAudio.Wasapi" />
+    <!-- Installer and updates (Web/WebUpdates.cs, .github/workflows/windows-preview.yml); MIT. -->
+    <PackageReference Include="Velopack" />
   </ItemGroup>
 
   <ItemGroup>

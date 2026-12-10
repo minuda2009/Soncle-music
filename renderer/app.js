@@ -1386,6 +1386,7 @@ VIEWS.settings = async (ctx) => {
 
   v.append(group('About',
     settingRow({ ic: 'info', title: `Soncle ${INFO.version || ''}`, sub: 'An independent YouTube Music player for your desktop. Not affiliated with Google or YouTube.' }),
+    api.updateCheck ? updateRow() : null,
     api.diagnostics ? settingRow({ ic: 'info', title: 'Copy diagnostic log', sub: 'Recent app messages (no passwords or cookies), to paste into a bug report', onclick: async () => { try { await navigator.clipboard.writeText(await api.diagnostics()); toast('Diagnostic log copied'); } catch (e) { toast(shortErr(e.message)); } } }) : null,
     settingRow({ ic: 'info', title: 'Open-source licences', sub: 'GPL-3.0-or-later, and the notices for the code, icons and data it includes', onclick: () => licencesDialog() }),
     settingRow({ ic: 'keyboard', title: 'Keyboard shortcuts', sub: 'Ctrl+K command bar • [ / ] lyrics earlier/later (Shift = 0.5 s) • N mini player • Space play/pause • Ctrl+←/→ previous/next • ←/→ seek 5 s • ↑/↓ volume • Ctrl+L like • Ctrl+S shuffle • Ctrl+R repeat • Ctrl+F search • F now playing • Q queue • M mute • F11 full screen' })));
@@ -4753,6 +4754,7 @@ async function vcShowEnd(finish) {
   const sh = VC.show; if (!sh) return;
   VC.show = null;
   if (document.body.classList.contains('vc-live')) api.broadcastMode?.(false).catch(() => {});
+  if (VC.updateWaiting) { const v = VC.updateWaiting; VC.updateWaiting = null; setTimeout(() => offerUpdate(v), 4000); }
   document.body.classList.remove('vc-live');
   clearInterval(sh.timer);
   sh.clock.stop();
@@ -4845,3 +4847,41 @@ async function vcPreload(ahead = 3) {
     } catch (e) { console.warn('vc: preload', t.title, e.message); }
   }
 }
+
+// ---------- updates for the installed Windows app (host: Web/WebUpdates.cs) ----------
+// The host looks for updates on its own (shortly after start, then every 6 hours) and downloads
+// them in the background; here the user hears about a ready one and can restart into it. Never
+// during a live broadcast: the host refuses then, and the offer waits until the show is over.
+function updateRow() {
+  const row = settingRow({ ic: 'download', title: 'Updates', sub: 'Checking…', onclick: () => checkUpdatesNow(row) });
+  api.updateState().then((s) => {
+    const sub = row.querySelector('.sr-s') || row;
+    if (!s.installed) sub.textContent = 'This copy runs from a folder: install Soncle with Setup.exe to get updates';
+    else if (s.ready) sub.textContent = `Version ${s.ready} is ready. Click to restart into it`;
+    else sub.textContent = `Version ${s.version}. Click to check now`;
+  }).catch(() => {});
+  return row;
+}
+async function checkUpdatesNow(row) {
+  const sub = row?.querySelector('.sr-s');
+  const say = (t) => { if (sub) sub.textContent = t; };
+  try {
+    const st = await api.updateState();
+    if (st.ready) return offerUpdate(st.ready, true);
+    say('Checking for updates…');
+    const r = await api.updateCheck();
+    if (r.state === 'ready') return offerUpdate(r.version, true);
+    say({ current: `Up to date (${r.version || ''})`, broadcast: 'Not during a live broadcast. Updates wait until the show is over', 'not-installed': 'This copy runs from a folder: install Soncle with Setup.exe to get updates', checking: 'Already checking…' }[r.state] || `Could not check: ${r.error || 'unknown error'}`);
+  } catch (e) { say('Could not check: ' + e.message); }
+}
+function offerUpdate(version, asked = false) {
+  if (vcLive()) { VC.updateWaiting = version; return; }   // offered again when the show ends
+  const go = async () => {
+    if (vcLive()) return toast('Not during a live broadcast');
+    if (!(await api.updateApply())) toast('Could not restart into the update now. It will be applied the next time Soncle starts.');
+  };
+  if (asked) {
+    confirmDialog('Update ready', `Soncle ${version} is downloaded. Restart now to use it? Otherwise it is applied the next time Soncle starts.`, 'Restart now').then((ok) => ok && go());
+  } else toast(`Soncle ${version} is ready`, { label: 'Restart', fn: go });
+}
+api.onUpdateReady?.((d) => offerUpdate(d.version));

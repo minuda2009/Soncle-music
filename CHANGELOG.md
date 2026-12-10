@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased: Windows app — installer and automatic updates
+
+- **Setup.exe.** Soncle Preview now installs like a normal app: per user, no admin rights, Start
+  menu and desktop shortcuts, listed in Windows Settings > Apps to uninstall. Your library and
+  settings stay where they were (%LOCALAPPDATA%\Soncle Preview), so nothing is lost.
+- **Updates on their own.** The installed app looks for a new version shortly after it starts and
+  every 6 hours, downloads it in the background (usually only the changes) and offers "Restart".
+  Not now? It is applied the next time Soncle starts. Settings > About > Updates checks on demand.
+- **Never during a broadcast.** No checks, downloads or restarts while a show is live; a ready update
+  is offered when the show ends.
+- Every Windows build has a version (0.9.N). The run-from-folder zip still exists for testing but
+  does not update itself.
+
 ## Unreleased: VC on-air screen — channel logo
 
 - The Vibes of Ceylon logo sits small and slightly faded in the top-right corner of the on-air
