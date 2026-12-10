@@ -974,9 +974,9 @@ internal sealed partial class WebShell : IDisposable
                 case "broadcastMode":
                     {
                         _broadcast ??= new WebBroadcastMode(() => _view.CoreWebView2?.Environment, Log);
-                        var on = args.ValueKind == JsonValueKind.Object && args.TryGetProperty("on", out var o) && o.ValueKind == JsonValueKind.True;
-                        var n = _broadcast.Set(on);
-                        data = new JsonObject { ["on"] = on, ["processes"] = n };
+                        var bcOn = args.ValueKind == JsonValueKind.Object && args.TryGetProperty("on", out var bcArg) && bcArg.ValueKind == JsonValueKind.True;
+                        var bcCount = _broadcast.Set(bcOn);
+                        data = new JsonObject { ["on"] = bcOn, ["processes"] = bcCount };
                         _ = UpdateMemoryAsync();
                         break;
                     }
