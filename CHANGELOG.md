@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased: Windows app — updates install by themselves
+
+- **Silent updates.** Soncle looks for updates shortly after it starts and every 2 hours, downloads
+  them in the background and installs them without asking: as Soncle closes (the next start is the
+  new version), or, if it sits hidden in the tray with nothing played for 30 minutes, right away,
+  going straight back to the tray. A short "Soncle updated to …" note says when it happened.
+- **Never at a bad moment.** Not while music plays, not while the window is open (except when you
+  close it), not during a broadcast or a rehearsal.
+- Settings > About > Updates still checks on demand and can restart into a downloaded update now.
+
 ## Unreleased: VC plans you can actually arrange; on-air background you can change
 
 - **Plan editor.** "Edit order" in the rehearsal bar (or "Edit the plan" in a plan's menu in

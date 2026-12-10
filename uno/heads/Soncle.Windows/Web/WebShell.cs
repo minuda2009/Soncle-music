@@ -64,6 +64,8 @@ internal sealed partial class WebShell : IDisposable
     private readonly WebRecordings _recordings = new();
     private WebBroadcastMode? _broadcast;
     private WebUpdates? _updates;
+    private DateTime _lastPlayed = DateTime.UtcNow;
+    private bool _rehearsing;
     private WebMediaSession? _media;
     private WebLocalFiles? _local;
     private readonly WebStreams _streams;
@@ -201,7 +203,15 @@ internal sealed partial class WebShell : IDisposable
         var env = await CoreWebView2Environment.CreateWithOptionsAsync("", Path.Combine(DataFolder, "WebView2"), options);
         await _view.EnsureCoreWebView2Async(env);
         var core = _view.CoreWebView2 ?? throw new InvalidOperationException("WebView2 did not start");
-        _updates = new WebUpdates(() => _broadcast?.On == true, Log,
+        if (Environment.GetCommandLineArgs().Contains("--tray"))
+        {
+            // restarted by a quiet update while it sat in the tray: go back there
+            EnsureTray();
+            _window.AppWindow.Hide();
+        }
+        _updates = new WebUpdates(() => _broadcast?.On == true || _rehearsing,
+            () => !_window.AppWindow.IsVisible && !_playing && DateTime.UtcNow - _lastPlayed > TimeSpan.FromMinutes(30),
+            Log,
             (d) => _window.DispatcherQueue.TryEnqueue(() => Reply(core, new JsonObject { ["type"] = "event", ["event"] = "updateReady", ["data"] = d })));
 
         var s = core.Settings;
@@ -522,6 +532,7 @@ internal sealed partial class WebShell : IDisposable
     {
         if (_flushed || _view.CoreWebView2 is not { } core) { _window.Close(); return; }
         _flushed = true;
+        _updates?.OnQuit();   // a downloaded update installs as Soncle closes, silently
         if (_miniPrev is not null) SetMini(false);   // remember the normal window, not the mini one
         WindowPlacement.Save(_window);
         _tray?.Dispose();
@@ -878,6 +889,7 @@ internal sealed partial class WebShell : IDisposable
                     {
                         _media?.Update(args);
                         _playing = args.TryGetProperty("playing", out var pl) && pl.ValueKind == JsonValueKind.True;
+                        if (_playing) _lastPlayed = DateTime.UtcNow;
                         // the taskbar and Alt+Tab show the song, like the desktop app
                         var title = Arg("title");
                         var artist = Arg("artist");
@@ -982,6 +994,10 @@ internal sealed partial class WebShell : IDisposable
                     break;
                 case "updateApply":
                     data = JsonValue.Create(_updates?.Apply() == true);
+                    break;
+                case "showActive":
+                    _rehearsing = args.ValueKind == JsonValueKind.Object && args.TryGetProperty("on", out var sa) && sa.ValueKind == JsonValueKind.True;
+                    data = new JsonObject();
                     break;
                 // VC broadcast live: High priority, no power throttling, PC awake (WebBroadcastMode.cs)
                 case "broadcastMode":
