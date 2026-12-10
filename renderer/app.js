@@ -682,6 +682,7 @@ function itemMenu(e, it) {
     if (plan) {
       const sm = planSummary(plan);
       items.push({ icon: 'edit', label: 'Edit the plan (order, jingles)', fn: () => go('vcplan', { id: plan.id }) });
+      items.push({ icon: 'copy', label: 'Duplicate plan (start a new show from this one)', fn: () => vcDuplicatePlan(plan) });
       items.push({ icon: 'play', label: `Continue planning (song ${sm.at} of ${sm.of})`, fn: () => vcStartPlan(plan, { live: false }) });
       items.push({ icon: 'radio', label: 'Go live with this plan', fn: () => vcStartPlan(plan, { live: true }) });
     } else items.push({ icon: 'radio', label: 'Play as VC broadcast', fn: () => startBroadcast(it) });
@@ -5108,3 +5109,22 @@ VIEWS.vcplan = (ctx, { id }) => {
   // follow the show while this page is open (current song, edits from the queue panel)
   const timer = setInterval(() => { if (!v.isConnected) return clearInterval(timer); const k = P.idx + ':' + P.queue.length; if (k !== v.dataset.k) { v.dataset.k = k; draw(); } }, 1000);
 };
+
+// A new show from an old one: the same order and jingles as a separate plan, so the original stays
+// as it was aired. Starts from the top, named with today's date.
+function vcDuplicatePlan(pl) {
+  const base = String(pl.name || 'VC plan').replace(/ · VC plan .*$/, '');
+  const copy = {
+    id: 'local_' + uid(),
+    name: `${base} · VC plan ${new Date().toLocaleDateString()}`,
+    tracks: pl.tracks.map((t) => ({ ...t })),
+    created: Date.now(),
+    vc: { ...pl.vc, plan: true, flags: [...(pl.vc?.flags || [])], pos: null, updated: Date.now(), copiedFrom: pl.id },
+  };
+  if (DB.playlists.some((p) => p.name === copy.name)) copy.name += ` (${DB.playlists.filter((p) => p.name.startsWith(copy.name)).length + 1})`;
+  DB.playlists.unshift(copy);
+  persist('playlists');
+  renderSidebar();
+  toast(`Copied as "${copy.name}". The original is unchanged.`);
+  go('vcplan', { id: copy.id });
+}

@@ -12,6 +12,8 @@
 - **On-air background.** A Background button in the broadcast bar, or right-click the on-air
   screen, changes the picture at any time (it fades over). Soncle remembers the picture after a
   restart; "Use cover art" goes back to the song's cover.
+- **Duplicate plan.** A plan's menu can copy it into a new plan (dated today, starting from the
+  top), so the next show starts from the last one while the aired plan stays as it was.
 
 ## Unreleased: "Playing" but silent — playback recovers on its own
 
