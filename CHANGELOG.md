@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased: VC on-air screen — channel logo
+
+- The Vibes of Ceylon logo sits small and slightly faded in the top-right corner of the on-air
+  screen, like a TV channel's mark. White lines only (the black is transparent), so it suits any
+  background.
+
 ## Unreleased: VC Broadcast — smoother live shows
 
 - **Songs ready before they're needed.** During a show the next three songs are looked up,

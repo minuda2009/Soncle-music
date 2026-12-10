@@ -137,7 +137,8 @@ export function createOnAir(h, { background, onClose }) {
     h('div', { class: 'vc-bg', style: background ? `background-image:url("${background}")` : '' }),
     h('div', { class: 'vc-shade' }),
     canvas,
-    // minimal on purpose: only the song (title · artist) and, quieter, the next one
+    // minimal on purpose: the channel mark top right, the song (title · artist) and, quieter, the next one
+    h('img', { class: 'vc-mark', src: new URL('./vc-logo.png', import.meta.url).href, alt: '' }),
     h('div', { class: 'vc-lower' }, now, next),
     h('div', { class: 'vc-hint' }, 'Esc to leave the on-air screen'));
   // snow: a few hundred soft flakes, drawn at the screen's own pixel density
@@ -186,11 +187,12 @@ export const ONAIR_CSS = `
 @keyframes vcdrift{from{transform:scale(1.04) translate(0,0)}to{transform:scale(1.1) translate(-1.5%,-1%)}}
 .vc-onair .vc-shade{position:absolute;inset:0;background:radial-gradient(ellipse at 50% 40%,transparent 45%,rgba(0,0,0,.45) 100%),linear-gradient(transparent 75%,rgba(0,0,0,.45))}
 .vc-onair .vc-snow{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.vc-onair .vc-mark{position:absolute;top:3.2vh;right:2.4vw;width:clamp(56px,6.2vw,120px);height:auto;opacity:.82;filter:drop-shadow(0 1px 6px rgba(0,0,0,.55));pointer-events:none;user-select:none}
 .vc-onair .vc-lower{position:absolute;left:3.2vw;right:30vw;bottom:4.5vh;color:#fff;text-shadow:0 1px 10px rgba(0,0,0,.75)}
 .vc-onair .vc-now{font:500 clamp(12px,1.05vw,21px)/1.35 'Nirmala UI','Iskoola Pota',system-ui;opacity:.92;letter-spacing:.01em;transition:opacity .6s}
 .vc-onair .vc-next{font:400 clamp(10px,.75vw,15px)/1.35 'Nirmala UI','Iskoola Pota',system-ui;opacity:.55;margin-top:.25em;transition:opacity .6s}
 .vc-onair .fading{opacity:0}
-.vc-onair .vc-hint{position:absolute;top:2vh;right:2vw;color:rgba(255,255,255,.45);font:12px system-ui;animation:vchint 4s forwards}
+.vc-onair .vc-hint{position:absolute;top:2vh;left:2vw;color:rgba(255,255,255,.45);font:12px system-ui;animation:vchint 4s forwards}
 @keyframes vchint{0%,70%{opacity:1}100%{opacity:0}}
 .vc-bar{position:fixed;right:16px;bottom:104px;z-index:50;display:flex;gap:6px;align-items:center;padding:6px 8px;border-radius:22px;background:var(--surface-3,#2a2d33);box-shadow:0 6px 20px rgba(0,0,0,.35);font-size:13px}
 .vc-bar .rec-dot{width:9px;height:9px;border-radius:50%;background:#e5484d;animation:vcrec 1.2s infinite}
