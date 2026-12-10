@@ -250,4 +250,16 @@ public class FlowTests
         double? D(string k) => e.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.Number ? v.GetDouble() : null;
         return new FlowFeatures { Bpm = D("bpm"), BpmConf = D("bpmConf") ?? 0, Camelot = e.TryGetProperty("camelot", out var c) ? c.GetString() : null, KeyConf = D("keyConf") ?? 0, Energy = D("energy") };
     }
+
+    [Fact]
+    public void AnExtraSeamPenaltyKeepsTwoSongsApart()
+    {
+        // six songs alike in every way; the caller says "b right after a" is a jarring join
+        var t = new[] { "a", "b", "c", "d", "e", "f" }.Select(id => new FlowTrack(id, id.ToUpperInvariant(), 200)).ToList();
+        var ordered = new List<FlowTrack> { t[2], t[0], t[1], t[3], t[4], t[5] };   // c a b d e f: a → b is in there
+        var opts = new FlowOptions { PinFirst = true, PinLast = true, Seam = (x, y) => x.Id == "a" && y.Id == "b" ? 1 : 0 };
+        var refined = FlowMath.RefineSet(ordered, _ => null, opts).Select(x => x.Id).ToList();
+        Assert.Equal(6, refined.Count);
+        Assert.False(refined.IndexOf("b") == refined.IndexOf("a") + 1, string.Join(" ", refined));
+    }
 }

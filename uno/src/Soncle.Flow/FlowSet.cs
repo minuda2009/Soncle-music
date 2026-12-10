@@ -34,7 +34,7 @@ public static partial class FlowMath
             if (!seam.TryGetValue(k, out var v))
             {
                 var tr = Transition(order[a], F[a], order[b], F[b]);
-                v = (1 - tr.Score) * (0.4 + 0.6 * tr.Sure);
+                v = (1 - tr.Score) * (0.4 + 0.6 * tr.Sure) + (o.Seam is not null ? (o.Seam(order[a], order[b]) ?? 0) * 0.5 : 0);
                 seam[k] = v;
             }
             return v;

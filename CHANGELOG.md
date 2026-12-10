@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased: VC Broadcast — loudness measured and "feels like"
+
+- **Two loudness figures, like temperature and "feels like".** Every song Soncle measures for a show
+  gets its measured loudness (LUFS) and a feels-like loudness: the same figure moved by at most
+  ±3 dB for what makes music feel louder or softer: big loud sections over a quieter average, a
+  squashed, dense master, and a brighter, sharper sound than your other songs. The song's info line
+  shows both ("−14.2 LUFS, feels −12.9").
+- **Levels use both.** Volume is evened out at the point halfway between the two, so neither the
+  plain figure nor the feeling decides alone.
+- **Arranging uses both.** Re-arrange also looks at how loud the end of one song and the start of the
+  next feel once levelled, and avoids a soft ending running into a loud start (or the other way).
+- Local files are measured before the show; streamed songs as they're loaded ahead while you listen,
+  so every rehearsal fills in more.
+
 ## Unreleased: Windows app — updates install by themselves
 
 - **Silent updates.** Soncle looks for updates shortly after it starts and every 2 hours, downloads

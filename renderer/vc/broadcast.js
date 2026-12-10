@@ -22,7 +22,7 @@ export const CHRISTMAS = /naththal|nattal|christmas|xmas|carol|bethlehem|mariyan
 export function curation(o = {}) {
   const arc = typeof o.arc === 'function' ? o.arc : ARCS[o.arc ?? 'soft'];
   const themes = (o.themes ?? [{ re: CHRISTMAS, at: 0.5, spread: 0.12 }]).map((t) => ({ match: (x) => t.re.test(`${x.title || ''} ${x.album?.name || ''}`), at: t.at, spread: t.spread, pull: t.pull }));
-  return { arc, themes, eraOf: (t) => t.year || 0, avoidLive: true };
+  return { arc, themes, eraOf: (t) => t.year || 0, avoidLive: true, ...(o.seam ? { seam: o.seam } : {}) };
 }
 
 /**

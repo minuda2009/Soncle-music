@@ -4,6 +4,7 @@ import { Engine, EQ_BANDS, EQ_PRESETS, PRESET_PREAMP } from './engine.js';
 import { classifyOutput, androidOutputLabel, DEVICE_INFO } from './devices.js';
 import { planFlow, transition, featLabel, contextFor, flowCoverage, analysisOrder, afterFailure, pickNext } from './flow/flow.js';
 import { planShow, parseChosicCsv, matchChosic, createBed, trimSet, sleepTail } from './vc/broadcast.js';
+import { analyze as feelAnalyze, feelsLike, levelOf, seamJump, median as feelMedian } from './vc/feel.js';
 import { planFromQueue, queueFromPlan, resumeAt, planSummary, seamSeek } from './vc/plan.js';
 import { formatChapters, chapterList, createClock, createRecorder, createOnAir, ONAIR_CSS } from './vc/show.js';
 import { parseLrc } from './lrc.js';
@@ -2313,6 +2314,8 @@ function setStreamInfo(t, info) {
     txt = [info.offline ? 'Downloaded' : 'Streaming', codec, info.bitrate ? Math.round(info.bitrate / 1000) + ' kbps' : ''].filter(Boolean).join(' • ');
   }
   if (engine.ctx) txt += (txt ? ' • ' : '') + Math.round(engine.ctx.sampleRate / 100) / 10 + ' kHz output';
+  const fm = feelsLike(DB.feel?.[t.id], feelRef());
+  if (fm) txt += ` • ${fm.measured.toFixed(1)} LUFS, feels ${fm.feels.toFixed(1)}`;
   const fl = featLabel(featOf(t.id));
   if (fl) txt += ' • ' + fl + (featOf(t.id)?.key ? ` (${featOf(t.id).key})` : '');
   P.streamInfo = { id: t.id, txt, info };
@@ -2392,7 +2395,17 @@ async function crossfadeInto(i, dur, { auto = false, style = 'fade' } = {}) {
 }
 
 // Loudness (LUFS) of a song: from YouTube / ReplayGain, else what this app measured last time.
+// Loudness for levelling. A song Soncle measured itself (VC shows) uses both its measured and its
+// feels-like loudness (halfway, renderer/vc/feel.js); otherwise YouTube's figure or a live measurement.
+let feelRefCache = { n: -1, v: null };
+function feelRef() {
+  const all = Object.values(DB.feel || {});
+  if (all.length !== feelRefCache.n) feelRefCache = { n: all.length, v: all.length >= 5 ? feelMedian(all.map((m) => m.hf)) : null };
+  return feelRefCache.v;
+}
 function lufsFor(t, info) {
+  const fm = DB.feel?.[t.id];
+  if (fm) return levelOf(fm, feelRef());
   if (info?.lufs != null) return info.lufs;
   const m = DB.lufs?.[t.id];
   return m != null ? m : null;
@@ -4476,7 +4489,7 @@ async function startBroadcast(it) {
   // show structure: a jingle named "…outro / sign off / goodnight…" closes the songs, before the sleep section
   const outro = jingles.find((j) => VC_OUTRO.test(j.title || ''));
   const spots = jingles.filter((j) => j !== outro);
-  const plan = planShow(songs, vcFeat, spots, { minGap: S().vcMinGap ?? 3, maxGap: S().vcMaxGap ?? 7, arrange, pinEnds: false });
+  const plan = planShow(songs, vcFeat, spots, { minGap: S().vcMinGap ?? 3, maxGap: S().vcMaxGap ?? 7, arrange, pinEnds: false, seam: vcFeelSeam });
   const tail = sleepTail(sleep, sleepMin * 60, { seed: Date.now() });
   P.queue = [...plan.map((p) => ({ ...withQid(p.track), vcJingle: p.jingle })), ...(outro ? [{ ...withQid(outro), vcJingle: true, vcOutro: true }] : []), ...tail.map((t) => ({ ...withQid(t), vcSleep: true }))];
   P.flow = null; P.original = null; P.shuffle = false; P.radioSeed = null;
@@ -4504,9 +4517,9 @@ async function startBroadcast(it) {
 // levels are right from the first song. Runs in the background queue; "Start now" skips the wait.
 function vcPrepare(tracks) {
   ensureFeatures(tracks, { front: true });
-  const locals = tracks.filter((t) => isLocal(t) && DB.lufs?.[t.id] == null);
+  const locals = tracks.filter((t) => isLocal(t) && !DB.feel?.[t.id]);
   let loudDone = 0;
-  (async () => { for (const t of locals) { try { const v = await measureLufs(t); if (v != null) { DB.lufs[t.id] = +v.toFixed(2); persist('lufs'); } } catch (e) { console.warn('vc: loudness', t.id, e.message); } loudDone++; } })();
+  (async () => { for (const t of locals) { await measureFeel(t); loudDone++; } })();
   return new Promise((resolve) => {
     const status = h('p', null, 'Measuring…');
     let timer = null;
@@ -4536,19 +4549,21 @@ async function measureLufs(t) {
   const hp = off.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 38; hp.Q.value = 0.5;
   src.connect(shelf).connect(hp).connect(off.destination); src.start();
   const r = await off.startRendering();
-  const sr = r.sampleRate, blk = Math.round(0.4 * sr), hop = Math.round(0.1 * sr);
-  const sq = new Float64Array(r.length + 1);   // running sum of squares over all channels
-  const ch = Array.from({ length: r.numberOfChannels }, (_, i) => r.getChannelData(i));
-  for (let i = 0; i < r.length; i++) { let z = 0; for (const c of ch) z += c[i] * c[i]; sq[i + 1] = sq[i] + z; }
-  const L = (z) => -0.691 + 10 * Math.log10(z);
-  const blocks = [];
-  for (let i = 0; i + blk <= r.length; i += hop) blocks.push((sq[i + blk] - sq[i]) / blk);
-  const abs = blocks.filter((z) => z > 0 && L(z) > -70);
-  if (!abs.length) return null;
-  const m1 = abs.reduce((a, b) => a + b, 0) / abs.length;
-  const rel = abs.filter((z) => L(z) > L(m1) - 10);
-  return L(rel.reduce((a, b) => a + b, 0) / rel.length);
+  const ch = (b) => Array.from({ length: b.numberOfChannels }, (_, i) => b.getChannelData(i));
+  const m = feelAnalyze(ch(r), ch(ab), r.sampleRate);
+  if (!m) return null;
+  DB.feel = DB.feel || {};
+  DB.feel[t.id] = Object.fromEntries(Object.entries(m).map(([k, v]) => [k, +v.toFixed(k === 'hf' ? 5 : 2)]));
+  persist('feel');
+  return m.lufs;
 }
+// Measure (once) songs that haven't been: loudness, feels-like, how their start and end feel.
+async function measureFeel(t) {
+  if (!api.blobSrc || DB.feel?.[t.id]) return;
+  try { const v = await measureLufs(t); if (v != null) { DB.lufs = DB.lufs || {}; DB.lufs[t.id] = +v.toFixed(2); persist('lufs'); } } catch (e) { console.warn('vc: loudness', t.id, e.message); }
+}
+/** For the arranger: how jarring a join's loudness feels (0..1), null if either song isn't measured. */
+const vcFeelSeam = (a, b) => seamJump(DB.feel?.[a.id], DB.feel?.[b.id], feelRef(), S().normTarget ?? -14);
 // Ask once per start: arrange for the best flow, or keep the playlist's own order (jingles go in either way)
 function vcAskArrange(pool, sleep) {
   const mins = Math.round(pool.reduce((x, t) => x + (t.duration || 210), 0) / 60);
@@ -4592,7 +4607,7 @@ function vcReplan() {
   for (let i = fixed.length - 1; i >= 0; i--) { if (fixed[i].vcJingle) break; if (!anchor) anchor = fixed[i]; else since++; }
   if (!anchor) anchor = rest.shift();   // the last fixed item is a jingle: the next song leads
   else if (!rest.length) return;
-  const plan = planShow([anchor, ...rest], vcFeat, A.jingles, { minGap: S().vcMinGap ?? 3, maxGap: S().vcMaxGap ?? 7, noOpener: true, since, arrange: A.arrange, pinEnds: 'first' }).slice(fixed.includes(anchor) ? 1 : 0);
+  const plan = planShow([anchor, ...rest], vcFeat, A.jingles, { minGap: S().vcMinGap ?? 3, maxGap: S().vcMaxGap ?? 7, noOpener: true, since, arrange: A.arrange, pinEnds: 'first', seam: vcFeelSeam }).slice(fixed.includes(anchor) ? 1 : 0);
   P.queue.splice(keep, P.queue.length - keep, ...plan.map((p) => ({ ...withQid(p.track), vcJingle: p.jingle })), ...tailSleep);
   queueChanged();
 }
@@ -4910,7 +4925,7 @@ async function vcPreload(ahead = 3) {
     if (VC.preTok !== tok || P.queue !== A.queue) return;
     try {
       if (!isLocal(t)) await api.prefetch(t.id);
-      if (api.blobSrc) await api.blobSrc(t);
+      if (api.blobSrc) { await api.blobSrc(t); await measureFeel(t); }
     } catch (e) { console.warn('vc: preload', t.title, e.message); }
   }
 }
