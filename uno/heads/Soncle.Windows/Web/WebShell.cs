@@ -62,6 +62,7 @@ internal sealed partial class WebShell : IDisposable
     private readonly BotGuardPageFactory _botGuardFactory;
     private IBotGuardPage? _botGuard;
     private readonly WebRecordings _recordings = new();
+    private WebBroadcastMode? _broadcast;
     private WebMediaSession? _media;
     private WebLocalFiles? _local;
     private readonly WebStreams _streams;
@@ -323,7 +324,8 @@ internal sealed partial class WebShell : IDisposable
         if (_view.CoreWebView2 is not { } core) return;
         try
         {
-            var min = Minimized;
+            // a live broadcast keeps everything in memory (preloaded songs) and is never suspended
+            var min = Minimized && _broadcast?.On != true;
             core.MemoryUsageTargetLevel = min ? CoreWebView2MemoryUsageTargetLevel.Low : CoreWebView2MemoryUsageTargetLevel.Normal;
             if (min && !_playing && !_suspended && !_suspendPending)
             {
@@ -331,7 +333,7 @@ internal sealed partial class WebShell : IDisposable
                 _suspendPending = true;
                 await Task.Delay(TimeSpan.FromSeconds(20));
                 _suspendPending = false;
-                if (!Minimized || _playing || _suspended) return;
+                if (!Minimized || _playing || _suspended || _broadcast?.On == true) return;
                 _view.Visibility = Visibility.Collapsed;   // suspension needs a hidden WebView
                 _suspended = await core.TrySuspendAsync();
                 if (!_suspended) _view.Visibility = Visibility.Visible;
@@ -968,6 +970,16 @@ internal sealed partial class WebShell : IDisposable
                 case "recReveal":
                     data = JsonValue.Create(_recordings.Reveal(Arg("path")));
                     break;
+                // VC broadcast live: High priority, no power throttling, PC awake (WebBroadcastMode.cs)
+                case "broadcastMode":
+                    {
+                        _broadcast ??= new WebBroadcastMode(() => _view.CoreWebView2?.Environment, Log);
+                        var on = args.ValueKind == JsonValueKind.Object && args.TryGetProperty("on", out var o) && o.ValueKind == JsonValueKind.True;
+                        var n = _broadcast.Set(on);
+                        data = new JsonObject { ["on"] = on, ["processes"] = n };
+                        _ = UpdateMemoryAsync();
+                        break;
+                    }
                 default:
                     throw new NotSupportedException($"{method} isn't in the Windows app yet");
             }
@@ -1155,6 +1167,7 @@ internal sealed partial class WebShell : IDisposable
         _disposed = true;
         _botGuard?.Dispose();
         _recordings.Dispose();
+        _broadcast?.Dispose();
         _media?.Dispose();
         try { _local?.Flush(); } catch { /* best effort */ }
         _http.Dispose();

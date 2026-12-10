@@ -557,6 +557,8 @@ if (DESKTOP) {
     recClose: (id) => Soncle.recClose({ id }),
     recText: (name, text) => Soncle.recText({ name, text }),
     recReveal: (path) => Soncle.recReveal({ path }),
+    // live VC broadcast: High priority for Soncle and its WebView2 processes, no throttling, PC awake
+    broadcastMode: (on) => Soncle.broadcastMode({ on: !!on }),
     onLocalProgress: (fn) => { Soncle.addListener('localProgress', fn); },
   });
   // Local files never go to YouTube: the desktop app answered these itself for lc_ ids (src/main.mjs).
