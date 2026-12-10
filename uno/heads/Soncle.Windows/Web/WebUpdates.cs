@@ -5,12 +5,16 @@ using Velopack;
 namespace Soncle.Windows.Web;
 
 /// <summary>
-/// Updates for the installed Windows app (Velopack). The feed is one GitHub release, "win-updates",
-/// that every Windows preview build adds to (.github/workflows/windows-preview.yml). Shortly after
-/// start and every 6 hours the app looks for a newer version and downloads it in the background
-/// (usually a small delta); the page then offers "Restart to update". Not taken now, it is applied
-/// the next time Soncle starts (Velopack does that on its own). Nothing is checked, downloaded or
-/// applied during a live broadcast. A copy run from a folder (not installed) never updates itself.
+/// Updates for the installed Windows app (Velopack), silently. The feed is one GitHub release,
+/// "win-updates", that every Windows preview build adds to (.github/workflows/windows-preview.yml).
+/// Shortly after start and every 2 hours the app looks for a newer version and downloads it in the
+/// background (usually a small delta). It is then installed without asking:
+/// - when Soncle quits (the update is applied as the process exits; the next start is the new one);
+/// - or, if Soncle sits hidden in the tray with nothing played for 30 minutes, right then: it
+///   restarts into the new version and goes straight back to the tray.
+/// Never while music plays, the window is open, or a broadcast or rehearsal is on. A missed chance is
+/// taken at the next start anyway (Velopack applies a downloaded update on start). A copy run from a
+/// folder (not installed) never updates itself.
 /// </summary>
 internal sealed class WebUpdates : IDisposable
 {
@@ -18,15 +22,20 @@ internal sealed class WebUpdates : IDisposable
 
     private readonly UpdateManager? _mgr;
     private readonly Func<bool> _busy;
+    private readonly Func<bool> _idle;
     private readonly Action<string> _log;
     private readonly Action<JsonObject> _post;
     private readonly SemaphoreSlim _one = new(1, 1);
-    private readonly Timer? _timer;
+    private readonly Timer? _timer, _idleTimer;
+    private bool _applying;
     private UpdateInfo? _ready;
 
-    public WebUpdates(Func<bool> busy, Action<string> log, Action<JsonObject> post)
+    /// <param name="busy">a broadcast or rehearsal is on: nothing at all happens</param>
+    /// <param name="idle">hidden in the tray, nothing played for a while: safe to restart quietly</param>
+    public WebUpdates(Func<bool> busy, Func<bool> idle, Action<string> log, Action<JsonObject> post)
     {
         _busy = busy;
+        _idle = idle;
         _log = log;
         _post = post;
         try
@@ -38,7 +47,9 @@ internal sealed class WebUpdates : IDisposable
         {
             _log($"updates unavailable: {e.GetType().Name}");
         }
-        if (_mgr is not null) _timer = new Timer(_ => _ = CheckAsync(false), null, TimeSpan.FromSeconds(45), TimeSpan.FromHours(6));
+        if (_mgr is null) return;
+        _timer = new Timer(_ => _ = CheckAsync(false), null, TimeSpan.FromSeconds(45), TimeSpan.FromHours(2));
+        _idleTimer = new Timer(_ => ApplyIfIdle(), null, TimeSpan.FromMinutes(5), TimeSpan.FromMinutes(5));
     }
 
     public JsonObject State() => new()
@@ -83,18 +94,53 @@ internal sealed class WebUpdates : IDisposable
         }
     }
 
-    /// <summary>Restart into the downloaded version. Refused during a broadcast.</summary>
+    /// <summary>Restart into the downloaded version now (the user asked). Refused during a broadcast.</summary>
     public bool Apply()
     {
-        if (_mgr is null || _ready is null || _busy()) return false;
+        if (_mgr is null || _ready is null || _busy() || _applying) return false;
+        _applying = true;
         _log($"updates: restarting into {_ready.TargetFullRelease.Version}");
         _mgr.ApplyUpdatesAndRestart(_ready.TargetFullRelease);
         return true;
     }
 
+    /// <summary>Hidden in the tray and idle: restart into the update, back into the tray.</summary>
+    private void ApplyIfIdle()
+    {
+        try
+        {
+            if (_mgr is null || _ready is null || _applying || _busy() || !_idle()) return;
+            _applying = true;
+            _log($"updates: idle in the tray, installing {_ready.TargetFullRelease.Version} quietly");
+            _mgr.ApplyUpdatesAndRestart(_ready.TargetFullRelease, new[] { "--tray" });
+        }
+        catch (Exception e)
+        {
+            _applying = false;
+            _log($"updates: quiet install failed: {e.GetType().Name}: {e.Message}");
+        }
+    }
+
+    /// <summary>Soncle is quitting: install a downloaded update as the process exits, silently.</summary>
+    public void OnQuit()
+    {
+        try
+        {
+            if (_mgr is null || _ready is null || _applying || _busy()) return;
+            _applying = true;
+            _log($"updates: installing {_ready.TargetFullRelease.Version} as Soncle closes");
+            _mgr.WaitExitThenApplyUpdates(_ready.TargetFullRelease, silent: true, restart: false);
+        }
+        catch (Exception e)
+        {
+            _log($"updates: install on quit failed: {e.GetType().Name}: {e.Message}");
+        }
+    }
+
     public void Dispose()
     {
         _timer?.Dispose();
+        _idleTimer?.Dispose();
         _one.Dispose();
     }
 }

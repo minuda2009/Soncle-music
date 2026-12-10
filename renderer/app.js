@@ -4647,6 +4647,7 @@ function vcShowStart() {
       h('button', { class: 'text-btn', onclick: () => vcChapters(true) }, 'Chapters'),
       h('button', { class: 'text-btn', onclick: async () => { if (await confirmDialog('End the show?', 'This stops the broadcast and unlocks playback. A recording in progress is saved.', 'End show')) vcShowEnd(true); } }, 'End show'));
   document.body.append(bar);
+  api.showActive?.(true).catch(() => {});
   document.body.classList.toggle('vc-live', !rehearse);
   if (!rehearse) api.broadcastMode?.(true).then((r) => r?.processes && console.info(`vc: broadcast mode, ${r.processes} processes at high priority`)).catch((e) => console.warn('vc: broadcast mode', e.message));
   VC.show = { clock, log: [], rec: null, onair: null, bar, time, recBtn, timer: null, ending: false, doneAt: 0, warned: false, ticks: 0 };
@@ -4773,6 +4774,7 @@ function vcChapters(show) {
 async function vcShowEnd(finish) {
   const sh = VC.show; if (!sh) return;
   VC.show = null;
+  api.showActive?.(false).catch(() => {});
   if (document.body.classList.contains('vc-live')) api.broadcastMode?.(false).catch(() => {});
   if (VC.updateWaiting) { const v = VC.updateWaiting; VC.updateWaiting = null; setTimeout(() => offerUpdate(v), 4000); }
   document.body.classList.remove('vc-live');
@@ -4877,8 +4879,8 @@ function updateRow() {
   api.updateState().then((s) => {
     const sub = row.querySelector('.sr-s') || row;
     if (!s.installed) sub.textContent = 'This copy runs from a folder: install Soncle with Setup.exe to get updates';
-    else if (s.ready) sub.textContent = `Version ${s.ready} is ready. Click to restart into it`;
-    else sub.textContent = `Version ${s.version}. Click to check now`;
+    else if (s.ready) sub.textContent = `Version ${s.ready} downloaded: installs by itself when Soncle closes (click to restart now)`;
+    else sub.textContent = `Version ${s.version}. Updates download and install by themselves. Click to check now`;
   }).catch(() => {});
   return row;
 }
@@ -4895,13 +4897,19 @@ async function checkUpdatesNow(row) {
   } catch (e) { say('Could not check: ' + e.message); }
 }
 function offerUpdate(version, asked = false) {
-  if (vcLive()) { VC.updateWaiting = version; return; }   // offered again when the show ends
-  const go = async () => {
-    if (vcLive()) return toast('Not during a live broadcast');
-    if (!(await api.updateApply())) toast('Could not restart into the update now. It will be applied the next time Soncle starts.');
-  };
-  if (asked) {
-    confirmDialog('Update ready', `Soncle ${version} is downloaded. Restart now to use it? Otherwise it is applied the next time Soncle starts.`, 'Restart now').then((ok) => ok && go());
-  } else toast(`Soncle ${version} is ready`, { label: 'Restart', fn: go });
+  // silent by default: the host installs it when Soncle closes or sits idle in the tray
+  if (!asked) return;
+  if (vcLive() || VC.active) return toast('Not during a show. The update installs when Soncle closes.');
+  confirmDialog('Update ready', `Soncle ${version} is downloaded and installs by itself when you close Soncle. Restart now instead?`, 'Restart now').then(async (ok) => {
+    if (ok && !(await api.updateApply())) toast('Could not restart now. It installs when Soncle closes.');
+  });
 }
 api.onUpdateReady?.((d) => offerUpdate(d.version));
+
+// after a quiet update: say so once
+api.updateState?.().then((s) => {
+  if (!s?.installed || !s.version) return;
+  const was = S().lastVersion;
+  if (was && was !== s.version) setTimeout(() => toast(`Soncle updated to ${s.version}`), 4000);
+  if (was !== s.version) setSetting('lastVersion', s.version);
+}).catch(() => {});

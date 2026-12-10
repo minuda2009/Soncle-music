@@ -583,6 +583,7 @@ if (DESKTOP) {
     updateState: () => Soncle.updateState(),
     updateCheck: () => Soncle.updateCheck(),
     updateApply: () => Soncle.updateApply(),
+    showActive: (on) => Soncle.showActive({ on: !!on }),
     onUpdateReady: (fn) => { Soncle.addListener('updateReady', fn); },
     onLocalProgress: (fn) => { Soncle.addListener('localProgress', fn); },
   });
