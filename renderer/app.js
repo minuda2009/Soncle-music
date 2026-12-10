@@ -4578,6 +4578,7 @@ function vcOnTrack(t) {
   if (A && P.queue !== A.queue) { VC.active = null; if (VC.bed) { VC.bed.stop(); VC.bed = null; } clearInterval(VC.tick); vcShowEnd(false); return; }
   if (!A) return;
   vcShowTrack(t);
+  clearTimeout(VC.preT); VC.preT = setTimeout(() => vcPreload(), 3000);   // once this song is under way
   if (!VC.bed && A.ambience.length && engine.ctx) {
     VC.bed = createBed(engine.ctx, (n) => engine.connectExtra(n), { level: S().vcBedLevel ?? 0.12 });
     const bed = VC.bed;
@@ -4626,6 +4627,7 @@ function vcShowStart() {
       h('button', { class: 'text-btn', onclick: async () => { if (await confirmDialog('End the show?', 'This stops the broadcast and unlocks playback. A recording in progress is saved.', 'End show')) vcShowEnd(true); } }, 'End show'));
   document.body.append(bar);
   document.body.classList.toggle('vc-live', !rehearse);
+  if (!rehearse) api.broadcastMode?.(true).then((r) => r?.processes && console.info(`vc: broadcast mode, ${r.processes} processes at high priority`)).catch((e) => console.warn('vc: broadcast mode', e.message));
   VC.show = { clock, log: [], rec: null, onair: null, bar, time, recBtn, timer: null, ending: false, doneAt: 0, warned: false, ticks: 0 };
   const sh = VC.show;
   sh.timer = setInterval(() => {
@@ -4750,6 +4752,7 @@ function vcChapters(show) {
 async function vcShowEnd(finish) {
   const sh = VC.show; if (!sh) return;
   VC.show = null;
+  if (document.body.classList.contains('vc-live')) api.broadcastMode?.(false).catch(() => {});
   document.body.classList.remove('vc-live');
   clearInterval(sh.timer);
   sh.clock.stop();
@@ -4824,4 +4827,21 @@ function vcBlocked() {
   const now = Date.now();
   if (now - (VC.lockToast || 0) > 4000) { VC.lockToast = now; toast('Live broadcast: playback controls are locked. Use End show in the broadcast bar to unlock.'); }
   return true;
+}
+
+// During a show the next songs are ready before they're needed: stream looked up, the whole song
+// downloaded (Windows: blob in memory) and measured, one at a time so the song playing now never
+// competes for the connection. A skip or a re-order starts the run again from the new position.
+async function vcPreload(ahead = 3) {
+  const A = VC.active; if (!A || P.queue !== A.queue) return;
+  const tok = (VC.preTok = (VC.preTok || 0) + 1);
+  const next = P.queue.slice(P.idx + 1, P.idx + 1 + ahead);
+  ensureFeatures(P.queue.slice(P.idx + 1, P.idx + 6), { front: true });
+  for (const t of next) {
+    if (VC.preTok !== tok || P.queue !== A.queue) return;
+    try {
+      if (!isLocal(t)) await api.prefetch(t.id);
+      if (api.blobSrc) await api.blobSrc(t);
+    } catch (e) { console.warn('vc: preload', t.title, e.message); }
+  }
 }

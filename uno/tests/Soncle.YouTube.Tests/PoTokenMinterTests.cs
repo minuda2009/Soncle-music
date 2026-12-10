@@ -58,6 +58,12 @@ internal sealed class FakeClock : IMinterClock
 
     public int Pending { get { lock (_waits) return _waits.Count(w => !w.Done.Task.IsCompleted); } }
 
+    /// <summary>A wait that ends exactly <paramref name="d"/> from now is registered (not just any wait).</summary>
+    public bool Waiting(TimeSpan d)
+    {
+        lock (_waits) return _waits.Any(w => !w.Done.Task.IsCompleted && w.Due == NowMs + (long)d.TotalMilliseconds);
+    }
+
     public Task DelayAsync(TimeSpan delay, CancellationToken ct)
     {
         if (ct.IsCancellationRequested) return Task.FromCanceled(ct);
@@ -350,7 +356,9 @@ public class PoTokenMinterTests
         var rig = new Rig();
         rig.SetUp = page => page.OnMint = (id, ct) => Task.Delay(Timeout.Infinite, ct).ContinueWith(_ => (JsonNode?)null, TaskScheduler.Default);
         var t = rig.Minter.MintAsync("v");
-        await Until(() => rig.Pages.Count == 1 && rig.Page.Mints == 1 && rig.Clock.Pending >= 1, "no mint");
+        // the mint starts before its 20 s timeout is registered, and the idle timer is already pending:
+        // advancing on "any wait" could fire the idle timer first and leave the timeout never firing
+        await Until(() => rig.Pages.Count == 1 && rig.Page.Mints == 1 && rig.Clock.Waiting(PoTokenMinter.ScriptTimeout), "no mint timeout");
         rig.Clock.Advance(PoTokenMinter.ScriptTimeout);
         var e = await Assert.ThrowsAsync<InvalidOperationException>(() => t);
         Assert.IsType<TimeoutException>(e.InnerException);

@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased: VC Broadcast — smoother live shows
+
+- **Songs ready before they're needed.** During a show the next three songs are looked up,
+  downloaded whole and measured while the current one plays, one at a time so the song playing now
+  never competes for the connection. Skips and re-orders restart the run from the new position.
+- **Top priority while live (Windows app).** Soncle and every WebView2 process it runs (the sound
+  plays there) get High priority and are taken out of Windows' power throttling ("efficiency
+  mode"); Windows is asked again every 30 seconds and whenever those processes change. The PC and
+  display stay awake, and a minimised Soncle keeps its memory and is never suspended. All back to
+  normal when the show ends. (High, not Realtime: Realtime can starve the audio stack and OBS.)
+
 ## Unreleased: VC Broadcast — plan a show over a few days, then go live
 
 - **Plan first.** "Play as VC broadcast" can now start a plan (on by default). Soncle arranges the
