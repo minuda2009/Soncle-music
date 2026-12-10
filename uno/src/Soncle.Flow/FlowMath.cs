@@ -44,6 +44,8 @@ public sealed record FlowOptions
     /// <summary>RefineSet: keep the first / last track where it is (default true).</summary>
     public bool PinFirst { get; init; } = true;
     public bool PinLast { get; init; } = true;
+    /// <summary>Extra join penalty a → b in 0..1 (null = none); VC broadcast: loudness feel at the join (renderer/vc/feel.js).</summary>
+    public Func<FlowTrack, FlowTrack, double?>? Seam { get; init; }
 }
 
 /// <summary>One planned step: the chosen track and the transition score/confidence.</summary>
@@ -177,6 +179,7 @@ public static partial class FlowMath
             var cf = feat(c.Id);
             var tr = Transition(p, pf, c, cf);
             var s = tr.Score * (0.45 + 0.4 * tr.Sure) + (rel.TryGetValue(c.Id, out var r) ? r : 0.5) * (0.35 - 0.2 * tr.Sure);
+            if (o.Seam is not null) s -= (o.Seam(p, c) ?? 0) * 0.3;
             if (seedF?.Bpm is not null && cf?.Bpm is not null)
             {
                 var tcs = TempoCompat(seedF.Bpm, cf.Bpm);

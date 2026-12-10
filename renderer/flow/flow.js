@@ -86,6 +86,7 @@ export function contextFor(date = new Date()) {
  *   taste       { artist(name)→0..1 affinity, liked(id)→bool, recent(id)→0..1 how recently played, skips(id)→count }
  *   holdUnmeasured  rank songs without features behind every measured one (partial-data radios)
  *   arc         pos(0..1) → target energy, for a planned set (replaces the time-of-day pull)
+ *   seam        (a, b) → extra join penalty 0..1 or null (VC broadcast: loudness feel at the join)
  *   themes      [{ match(track) → bool, at: 0..1, spread, pull }] keep a theme around a point of the set
  *   eraOf       track → release year (or 0): avoid blending recordings decades apart
  *   avoidLive   push live takes (applause, spoken intros) to the end
@@ -107,6 +108,8 @@ export function planFlow(seed, pool, feat, o = {}) {
     const cf = feat(c.id);
     const tr = transition(p, pf, c, cf);
     let s = tr.score * (0.45 + 0.4 * tr.sure) + (rel.get(c.id) ?? 0.5) * (0.35 - 0.2 * tr.sure);
+    // an extra seam penalty 0..1 from the caller (VC broadcast: how jarring the join's loudness feels)
+    if (o.seam) s -= (o.seam(p, c) ?? 0) * 0.3;
     // keep the tempo in a comfortable band around the seed so the radio doesn't drift away
     if (seedF?.bpm && cf?.bpm) { const tc = tempoCompat(seedF.bpm, cf.bpm); if (tc != null && tc < 0.6) s -= (0.6 - tc) * band * 2.5; }
     // a planned shape for a whole set (curated playlists): energy follows an arc instead of the clock
@@ -242,7 +245,10 @@ export function refineSet(order, feat, o = {}) {
   const seam = new Map();
   const seamCost = (a, b) => {
     const k = a * n + b;
-    if (!seam.has(k)) { const tr = transition(order[a], F[a], order[b], F[b]); seam.set(k, (1 - tr.score) * (0.4 + 0.6 * tr.sure)); }
+    if (!seam.has(k)) {
+      const tr = transition(order[a], F[a], order[b], F[b]);
+      seam.set(k, (1 - tr.score) * (0.4 + 0.6 * tr.sure) + (o.seam ? (o.seam(order[a], order[b]) ?? 0) * 0.5 : 0));
+    }
     return seam.get(k);
   };
   const posCost = (i, x) => {   // song i at position x (0..1)
