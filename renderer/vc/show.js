@@ -147,13 +147,14 @@ export function createOnAir(h, { background, onClose }) {
   const size = () => {
     const r = window.devicePixelRatio || 1;
     w = canvas.width = Math.round(window.innerWidth * r); ht = canvas.height = Math.round(window.innerHeight * r);
-    flakes = Array.from({ length: Math.round((window.innerWidth * window.innerHeight) / 9000) }, () => ({ x: Math.random() * w, y: Math.random() * ht, r: (0.6 + Math.random() * 2.2) * r, s: (0.25 + Math.random() * 0.9) * r, d: Math.random() * Math.PI * 2 }));
+    const k = Math.max(1, window.innerWidth / 1920) * r;   // 4K: same look as 1080p, just sharper
+    flakes = Array.from({ length: 230 }, () => ({ x: Math.random() * w, y: Math.random() * ht, r: (0.6 + Math.random() * 2.2) * k, s: (0.25 + Math.random() * 0.9) * k, d: Math.random() * Math.PI * 2 }));
   };
   const draw = () => {
     ctx.clearRect(0, 0, w, ht);
     ctx.fillStyle = 'rgba(255,255,255,0.75)';
     for (const f of flakes) {
-      f.y += f.s; f.d += 0.01; f.x += Math.sin(f.d) * 0.4;
+      f.y += f.s; f.d += 0.01; f.x += Math.sin(f.d) * 0.4 * (w / 1920);
       if (f.y > ht + 5) { f.y = -5; f.x = Math.random() * w; }
       ctx.beginPath(); ctx.arc(f.x, f.y, f.r, 0, Math.PI * 2); ctx.fill();
     }
@@ -187,10 +188,10 @@ export const ONAIR_CSS = `
 @keyframes vcdrift{from{transform:scale(1.04) translate(0,0)}to{transform:scale(1.1) translate(-1.5%,-1%)}}
 .vc-onair .vc-shade{position:absolute;inset:0;background:radial-gradient(ellipse at 50% 40%,transparent 45%,rgba(0,0,0,.45) 100%),linear-gradient(transparent 75%,rgba(0,0,0,.45))}
 .vc-onair .vc-snow{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
-.vc-onair .vc-mark{position:absolute;top:3.2vh;right:2.4vw;width:clamp(56px,6.2vw,120px);height:auto;opacity:.82;filter:drop-shadow(0 1px 6px rgba(0,0,0,.55));pointer-events:none;user-select:none}
-.vc-onair .vc-lower{position:absolute;left:3.2vw;right:30vw;bottom:4.5vh;color:#fff;text-shadow:0 1px 10px rgba(0,0,0,.75)}
-.vc-onair .vc-now{font:500 clamp(12px,1.05vw,21px)/1.35 'Nirmala UI','Iskoola Pota',system-ui;opacity:.92;letter-spacing:.01em;transition:opacity .6s}
-.vc-onair .vc-next{font:400 clamp(10px,.75vw,15px)/1.35 'Nirmala UI','Iskoola Pota',system-ui;opacity:.55;margin-top:.25em;transition:opacity .6s}
+.vc-onair .vc-mark{position:absolute;top:3.2vh;right:2.4vw;width:max(56px,6.2vw);height:auto;opacity:.82;filter:drop-shadow(0 .05vw .3vw rgba(0,0,0,.55));pointer-events:none;user-select:none}
+.vc-onair .vc-lower{position:absolute;left:3.2vw;right:30vw;bottom:4.5vh;color:#fff;text-shadow:0 .05vw .5vw rgba(0,0,0,.75)}
+.vc-onair .vc-now{font:500 max(12px,1.05vw)/1.35 'Nirmala UI','Iskoola Pota',system-ui;opacity:.92;letter-spacing:.01em;transition:opacity .6s}
+.vc-onair .vc-next{font:400 max(10px,.75vw)/1.35 'Nirmala UI','Iskoola Pota',system-ui;opacity:.55;margin-top:.25em;transition:opacity .6s}
 .vc-onair .fading{opacity:0}
 .vc-onair .vc-hint{position:absolute;top:2vh;left:2vw;color:rgba(255,255,255,.45);font:12px system-ui;animation:vchint 4s forwards}
 @keyframes vchint{0%,70%{opacity:1}100%{opacity:0}}

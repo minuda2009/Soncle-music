@@ -5,6 +5,9 @@
 - The Vibes of Ceylon logo sits small and slightly faded in the top-right corner of the on-air
   screen, like a TV channel's mark. White lines only (the black is transparent), so it suits any
   background.
+- **4K.** The on-air screen scales with the window: at 3840×2160 the logo, the song text and the
+  snow look the same as at 1080p, only sharper (they used to stop growing at 1080p sizes). The logo
+  is now 768 px.
 
 ## Unreleased: VC Broadcast — smoother live shows
 
