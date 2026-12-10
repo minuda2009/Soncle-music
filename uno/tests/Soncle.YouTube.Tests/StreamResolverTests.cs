@@ -10,11 +10,13 @@ internal sealed class FakeStreamClient : IStreamClient
     public readonly Dictionary<string, Func<PlayerResponse>> Responses = new();
     public readonly Dictionary<string, string?> SeekResults = new();   // client → null ok / reason
     public readonly List<string> CalledClients = new();
+    public readonly List<string?> PlayerPots = new();
     public long ProbeLength;
 
     public Task<PlayerResponse> GetPlayerAsync(string videoId, string client, string? potToken, CancellationToken ct)
     {
         CalledClients.Add(client);
+        PlayerPots.Add(potToken);
         if (!Responses.TryGetValue(client, out var f)) throw new InvalidOperationException($"no response for {client}");
         return Task.FromResult(f());
     }
@@ -44,6 +46,16 @@ public class StreamResolverTests
         var s = await r.ResolveAsync("v1");
         Assert.Equal("YTMUSIC", s.Client);
         Assert.Equal(new[] { "YTMUSIC" }, c.CalledClients);
+    }
+
+    [Fact]
+    public async Task ThePlayerTokenIsBoundToTheVideoFirst()
+    {
+        var c = AnyClient();
+        c.Responses.Remove("YTMUSIC");
+        var r = new StreamResolver(c, pot: (id, ct) => Task.FromResult("pot:" + id));
+        await r.ResolveAsync("v1");
+        Assert.Equal(new string?[] { "pot:v1", "pot:", null }, c.PlayerPots);   // video-bound, then the swapped fallback, then IOS
     }
 
     [Fact]

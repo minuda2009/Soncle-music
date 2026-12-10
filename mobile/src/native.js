@@ -56,6 +56,12 @@ async function init(log) {
   return { expires: Date.now() + Math.max(300, ttl - 600) * 1000, cache: new Map() };
 }
 
+/** Drop the minter and its tokens (they are bound to the old visitor id); the next mint starts fresh. */
+export async function resetPoToken() {
+  state = null; failedAt = 0;
+  await Soncle.botguardReset().catch(() => {});
+}
+
 /** PO token for a visitor id or video id. Fails fast for 2 minutes after a failed start. */
 export async function mintPoToken(identifier, log = () => {}) {
   if (!state || Date.now() > state.expires) {

@@ -1,5 +1,21 @@
 # Changelog
 
+## Unreleased: Songs play again when YouTube distrusts Soncle's session
+
+- **What happened.** Soncle kept the same YouTube visitor id forever. Once YouTube flagged it, every
+  start reused it: "Sign in to confirm you're not a bot" and HTTP 403 on every song, while YouTube
+  Music played fine in a browser on the same connection.
+- **The fix.** When every way of getting a song fails like that, Soncle gets a fresh session (new
+  visitor id, new tokens) and tries the song again, at most once every 10 minutes.
+- **No more hammering.** If YouTube still refuses, Soncle stops asking for 3 minutes and says so,
+  instead of trying every song in the queue eight ways (around 80 requests a minute). Local files keep
+  playing.
+- **Tokens the right way round.** The player request now gets the token bound to the song and the
+  stream the token bound to the visitor id first (it was the reverse, with the right order only as
+  the retry), which halves the requests per song.
+- **Player check.** A scheduled CI job checks every 6 hours that youtubei.js still solves YouTube's
+  current player, so a YouTube player change shows up before songs stop playing.
+
 ## Unreleased: VC Broadcast — fixes from a bug check
 
 - The ambience now really fades out at the end of a show. Before, it faded and then came back
