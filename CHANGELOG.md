@@ -10,6 +10,21 @@
   close it), not during a broadcast or a rehearsal.
 - Settings > About > Updates still checks on demand and can restart into a downloaded update now.
 
+## Unreleased: VC plans you can actually arrange; on-air background you can change
+
+- **Plan editor.** "Edit order" in the rehearsal bar (or "Edit the plan" in a plan's menu in
+  Playlists) shows the whole show as a list: the clock time each item starts at, its role (song,
+  jingle, outro, sleep), title, artist and length. Move items with the ⠿ handle, the ↑ ↓ buttons or
+  Alt+↑/↓; remove them; between any two: "Hear transition" (jumps to just before the blend) and
+  "+ Jingle". While rehearsing, "Play from here" on any row. Changes save as you go and, when the
+  plan is playing, apply to the queue without interrupting the song on air. Read-only during a live
+  show.
+- **On-air background.** A Background button in the broadcast bar, or right-click the on-air
+  screen, changes the picture at any time (it fades over). Soncle remembers the picture after a
+  restart; "Use cover art" goes back to the song's cover.
+- **Duplicate plan.** A plan's menu can copy it into a new plan (dated today, starting from the
+  top), so the next show starts from the last one while the aired plan stays as it was.
+
 ## Unreleased: "Playing" but silent — playback recovers on its own
 
 - **Frozen-song guard.** If a song says it's playing but its time hasn't moved for 8 seconds, Soncle
