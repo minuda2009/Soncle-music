@@ -1,5 +1,21 @@
 # Changelog
 
+## Unreleased: VC Broadcast — plan a show over a few days, then go live
+
+- **Plan first.** "Play as VC broadcast" can now start a plan (on by default). Soncle arranges the
+  show and saves it as a local playlist ("… · VC plan …"). Listen over a few days and drag songs and
+  jingles around in the queue, remove or add: every change and the song you stopped at are saved.
+- **Continue planning** from the plan's menu in Playlists picks up at the song you left.
+- **Hear transition** jumps to just before the blend into the next song, to check how two songs
+  meet without listening to both in full.
+- **Go live** plays the saved plan exactly from the first song, with jingles, ambience, the on-air
+  screen and recording. Plans never re-arrange themselves.
+- **Live shows lock playback.** Pause, skip, previous, seek, shuffle, repeat and starting something
+  else are off during a live broadcast: buttons, keyboard shortcuts, media keys, tray and the
+  Windows media popup. "End show" (with a confirmation) unlocks them. Rehearsals keep every control.
+- **Minimal on-air screen.** Only the song (title · artist) and, smaller and quieter, the next one,
+  in the lower-left corner. No show title, no labels; a jingle shows nothing.
+
 ## Unreleased: dependency updates (from Dependabot)
 
 - youtubei.js 18.2.0 → 18.3.0 (desktop and phone), music-metadata 12 → 13 (local files),

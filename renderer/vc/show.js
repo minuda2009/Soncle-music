@@ -129,7 +129,7 @@ export function createRecorder(stream, { kbps = 256, open = null, slice = 2000 }
  * playlist cover), falling snow, the VC name, the show title, now playing and up next.
  * `h` is the app's element helper. Returns { el, update(now, next), close() }.
  */
-export function createOnAir(h, { title, background, onClose }) {
+export function createOnAir(h, { background, onClose }) {
   const canvas = h('canvas', { class: 'vc-snow' });
   const now = h('div', { class: 'vc-now' });
   const next = h('div', { class: 'vc-next' });
@@ -137,8 +137,8 @@ export function createOnAir(h, { title, background, onClose }) {
     h('div', { class: 'vc-bg', style: background ? `background-image:url("${background}")` : '' }),
     h('div', { class: 'vc-shade' }),
     canvas,
-    h('div', { class: 'vc-brand' }, h('span', { class: 'vc-logo' }, 'VC'), h('span', null, 'Vibes of Ceylon')),
-    h('div', { class: 'vc-lower' }, h('div', { class: 'vc-title' }, title || ''), now, next),
+    // minimal on purpose: only the song (title · artist) and, quieter, the next one
+    h('div', { class: 'vc-lower' }, now, next),
     h('div', { class: 'vc-hint' }, 'Esc to leave the on-air screen'));
   // snow: a few hundred soft flakes, drawn at the screen's own pixel density
   const ctx = canvas.getContext('2d');
@@ -172,8 +172,9 @@ export function createOnAir(h, { title, background, onClose }) {
   return {
     el,
     update(cur, nxt) {
-      swap(now, cur ? (cur.vcJingle ? 'Vibes of Ceylon' : `${cur.title}${cur.artists?.[0]?.name ? ' · ' + cur.artists[0].name : ''}`) : '');
-      swap(next, nxt && !nxt.vcJingle ? `Up next: ${nxt.title}` : '');
+      const meta = (t) => (t && !t.vcJingle ? `${t.title}${t.artists?.[0]?.name ? ' · ' + t.artists[0].name : ''}` : '');
+      swap(now, meta(cur));   // a jingle shows nothing
+      swap(next, meta(nxt) ? 'Next · ' + meta(nxt) : '');
     },
     close,
   };
@@ -183,19 +184,19 @@ export const ONAIR_CSS = `
 .vc-onair{position:fixed;inset:0;z-index:9999;background:#0b1016;overflow:hidden;outline:none;cursor:none}
 .vc-onair .vc-bg{position:absolute;inset:-2%;background-size:cover;background-position:center;filter:saturate(1.05);animation:vcdrift 60s ease-in-out infinite alternate}
 @keyframes vcdrift{from{transform:scale(1.04) translate(0,0)}to{transform:scale(1.1) translate(-1.5%,-1%)}}
-.vc-onair .vc-shade{position:absolute;inset:0;background:radial-gradient(ellipse at 50% 40%,transparent 40%,rgba(0,0,0,.55) 100%),linear-gradient(transparent 55%,rgba(0,0,0,.6))}
+.vc-onair .vc-shade{position:absolute;inset:0;background:radial-gradient(ellipse at 50% 40%,transparent 45%,rgba(0,0,0,.45) 100%),linear-gradient(transparent 75%,rgba(0,0,0,.45))}
 .vc-onair .vc-snow{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
-.vc-onair .vc-brand{position:absolute;top:4vh;left:4vw;display:flex;align-items:center;gap:.6em;color:#fff;font:600 clamp(16px,1.6vw,30px)/1 system-ui;letter-spacing:.04em;text-shadow:0 2px 12px rgba(0,0,0,.6)}
-.vc-onair .vc-logo{display:inline-grid;place-items:center;width:2.2em;height:2.2em;border-radius:50%;border:2px solid rgba(255,255,255,.85);font-size:.8em}
-.vc-onair .vc-lower{position:absolute;left:4vw;right:4vw;bottom:6vh;color:#fff;text-shadow:0 2px 14px rgba(0,0,0,.7)}
-.vc-onair .vc-title{font:600 clamp(22px,2.6vw,52px)/1.25 'Nirmala UI','Iskoola Pota',system-ui;margin-bottom:.4em}
-.vc-onair .vc-now{font:500 clamp(16px,1.7vw,34px)/1.3 'Nirmala UI',system-ui;opacity:.95;transition:opacity .6s}
-.vc-onair .vc-next{font:400 clamp(12px,1.1vw,22px)/1.3 system-ui;opacity:.7;margin-top:.3em;transition:opacity .6s}
+.vc-onair .vc-lower{position:absolute;left:3.2vw;right:30vw;bottom:4.5vh;color:#fff;text-shadow:0 1px 10px rgba(0,0,0,.75)}
+.vc-onair .vc-now{font:500 clamp(12px,1.05vw,21px)/1.35 'Nirmala UI','Iskoola Pota',system-ui;opacity:.92;letter-spacing:.01em;transition:opacity .6s}
+.vc-onair .vc-next{font:400 clamp(10px,.75vw,15px)/1.35 'Nirmala UI','Iskoola Pota',system-ui;opacity:.55;margin-top:.25em;transition:opacity .6s}
 .vc-onair .fading{opacity:0}
 .vc-onair .vc-hint{position:absolute;top:2vh;right:2vw;color:rgba(255,255,255,.45);font:12px system-ui;animation:vchint 4s forwards}
 @keyframes vchint{0%,70%{opacity:1}100%{opacity:0}}
 .vc-bar{position:fixed;right:16px;bottom:104px;z-index:50;display:flex;gap:6px;align-items:center;padding:6px 8px;border-radius:22px;background:var(--surface-3,#2a2d33);box-shadow:0 6px 20px rgba(0,0,0,.35);font-size:13px}
 .vc-bar .rec-dot{width:9px;height:9px;border-radius:50%;background:#e5484d;animation:vcrec 1.2s infinite}
 @keyframes vcrec{50%{opacity:.25}}
+body.vc-live #pbShuffle,body.vc-live #pbPrev,body.vc-live #pbPlay,body.vc-live #pbNext,body.vc-live #pbRepeat,body.vc-live #pbSeek,body.vc-live #npShuffle,body.vc-live #npPrev,body.vc-live #npPlay,body.vc-live #npNext,body.vc-live #npRepeat,body.vc-live #npSeek{opacity:.35;pointer-events:none}
+.vc-bar .vc-tag{padding:2px 8px;border-radius:10px;font-size:11px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;background:rgba(255,255,255,.1)}
+.vc-bar .vc-tag.live{background:#e5484d;color:#fff}
 .vc-bar .vc-time{min-width:58px;text-align:right;font-variant-numeric:tabular-nums;opacity:.8}
 `;
