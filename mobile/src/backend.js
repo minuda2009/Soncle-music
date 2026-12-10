@@ -23,6 +23,23 @@ const native = Capacitor.isNativePlatform();
 // eslint-disable-next-line no-undef
 const DESKTOP = typeof SONCLE_DESKTOP !== 'undefined' && SONCLE_DESKTOP === true;
 const hostPost = (msg) => { try { window.chrome?.webview?.postMessage(msg); } catch { /* no host */ } };
+// Windows: the page's errors go to soncle.log too (a few a minute at most, URLs without their query,
+// so no stream signatures or tokens), so a "playing but silent" report has something to go on.
+if (DESKTOP) {
+  let sent = 0, minute = 0;
+  const clean = (s) => String(s).replace(/(https?:\/\/[^\s?#'"]+)\?[^\s'"]*/g, '$1?…').slice(0, 400);
+  const send = (kind, parts) => {
+    const now = Math.floor(Date.now() / 60e3);
+    if (now !== minute) { minute = now; sent = 0; }
+    if (++sent > 20) return;
+    hostPost({ type: 'log', text: `page ${kind}: ${clean(parts.map((p) => (p instanceof Error ? `${p.name}: ${p.message}` : typeof p === 'object' ? JSON.stringify(p) : p)).join(' '))}` });
+  };
+  const orig = console.error.bind(console), origW = console.warn.bind(console);
+  console.error = (...a) => { send('error', a); orig(...a); };
+  console.warn = (...a) => { send('warn', a); origW(...a); };
+  window.addEventListener('error', (e) => send('error', [e.message, e.filename?.split('/').pop() + ':' + e.lineno]));
+  window.addEventListener('unhandledrejection', (e) => send('unhandled', [e.reason]));
+}
 const TEST = globalThis.SONCLE_TEST || null;   // headless test harness only
 // Recent messages for "Copy diagnostic log" (Settings). Web addresses are cut to their host, so
 // no tokens, signatures or cookies end up in a bug report.
@@ -181,7 +198,8 @@ let desktopStreamsOff = false;   // Windows preview: set once the host's stream 
 // proxy is switched off only after 3 failures within 10 minutes.
 const desktopFallbackIds = new Set();
 const songBlobs = new Map();   // Windows preview: id → Promise<blob URL> (current, next, jingles…)
-function dropBlob(id) { const p = songBlobs.get(id); songBlobs.delete(id); p?.then((u) => URL.revokeObjectURL(u)).catch(() => {}); }
+// Dropped songs keep their URL for 10 minutes: one still playing or fading out never loses its source.
+function dropBlob(id) { const p = songBlobs.get(id); songBlobs.delete(id); p?.then((u) => setTimeout(() => URL.revokeObjectURL(u), 10 * 60e3)).catch(() => {}); }
 // read a whole file from the host piece by piece (it answers ranges in pieces) into one blob
 async function wholeBlob(url) {
   const parts = []; let pos = 0, total = null, type = '';
@@ -394,11 +412,13 @@ const api = {
   // song can't stall halfway. The next song is loaded while the current one plays (app.js).
   blobSrc: DESKTOP ? (t, { fresh = false } = {}) => {
     if (fresh) dropBlob(t.id);
-    if (!songBlobs.has(t.id)) {
+    if (songBlobs.has(t.id)) {   // used again: now the most recent, last to be dropped
+      const p = songBlobs.get(t.id); songBlobs.delete(t.id); songBlobs.set(t.id, p);
+    } else {
       const url = /^lc_[0-9a-f]{16}$/.test(t.id) ? `https://host.soncle.local/_soncle/local/${t.id}` : nativeStreamUrl(t.id, fresh);
       const p = wholeBlob(url).catch((e) => { songBlobs.delete(t.id); throw e; });
       songBlobs.set(t.id, p);
-      while (songBlobs.size > 8) dropBlob(songBlobs.keys().next().value);
+      while (songBlobs.size > 10) dropBlob(songBlobs.keys().next().value);
     }
     return songBlobs.get(t.id);
   } : undefined,

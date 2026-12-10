@@ -49,3 +49,10 @@ test('summary and where to hear a transition', () => {
   assert.equal(seamSeek(10, 8), 0);
   assert.equal(seamSeek(0, 8), 0);
 });
+
+test('resume never lands at (or past) the end of a song', () => {
+  const tracks = [{ id: 'j', duration: 54 }, { id: 'a', duration: 200 }];
+  assert.deepEqual(resumeAt({ tracks, vc: { pos: { id: 'j', at: 53 } } }), { idx: 0, at: 0 });
+  assert.deepEqual(resumeAt({ tracks, vc: { pos: { id: 'j', at: 300 } } }), { idx: 0, at: 0 });
+  assert.deepEqual(resumeAt({ tracks, vc: { pos: { id: 'a', at: 120 } } }), { idx: 1, at: 120 });
+});

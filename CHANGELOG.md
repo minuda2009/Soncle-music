@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased: "Playing" but silent — playback recovers on its own
+
+- **Frozen-song guard.** If a song says it's playing but its time hasn't moved for 8 seconds, Soncle
+  reloads it from the same spot (twice at most, then treats it as a failed song). A paused audio
+  output is woken up first.
+- **Songs in memory are safer (Windows).** The song cache now drops the least recently used song
+  instead of the oldest-added one, holds 10, and a dropped song keeps its source for 10 minutes, so
+  loading songs ahead can never pull the song that's playing out from under it.
+- **Plans resume sensibly.** A plan saved right at the end of a song starts that song again rather
+  than a second before its end.
+- **Better diagnosis (Windows).** The page's errors and warnings now go into soncle.log (a few a
+  minute, web addresses without their query, so no stream signatures or tokens).
+
 ## Unreleased: Windows app — installer and automatic updates
 
 - **Setup.exe.** Soncle Preview now installs like a normal app: per user, no admin rights, Start

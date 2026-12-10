@@ -2271,6 +2271,7 @@ function preloadNext() {
 async function loadTrack(t, tok, { startAt = 0, autoplay = true } = {}) {
   t._retried = false;
   t._started = false;
+  t._frozen = 0;
   t._autoplay = autoplay;
   P.holdStart = false;
   P.loading = autoplay;
@@ -2838,6 +2839,25 @@ function armStallWatch(waited = 0) {
     reloadAt(t, engine.currentTime);   // fresh stream URL, same position
   }, 12000);
 }
+// A song can also freeze without a 'waiting' event: marked as playing, time not moving, no sound.
+// Every 2 s: if it should be playing and hasn't moved for 8 s, note why (player state, audio
+// context) and reload it from the same spot; twice, then treat it as a failed song (skips on).
+// A suspended audio context is woken first: that alone silences everything.
+let progLast = -1, progSince = 0;
+setInterval(() => {
+  const t = P.current;
+  if (!t || engine.paused || P.loading || engine.xfading || P.waitNet) { progLast = -1; return; }
+  if (engine.ctx && engine.ctx.state === 'suspended') { console.warn('audio context was suspended while playing; resuming'); engine.ctx.resume().catch(() => {}); }
+  const now = engine.currentTime;
+  if (Math.abs(now - progLast) > 0.05) { progLast = now; progSince = Date.now(); return; }
+  if (Date.now() - progSince < 8000 || (engine.duration && now >= engine.duration - 0.5)) return;
+  progSince = Date.now();
+  const el = engine.el || {};
+  t._frozen = (t._frozen || 0) + 1;
+  console.warn('playback frozen', t.id, `at ${now.toFixed(1)}s of ${(engine.duration || 0).toFixed(1)}`, `ready=${el.readyState} net=${el.networkState} err=${el.error?.code ?? '-'} buffered=${bufferedEnd().toFixed(1)} ctx=${engine.ctx?.state}`, 'attempt', t._frozen);
+  if (t._frozen > 2) return handlePlayError(t, new Error('Playback froze'), P.loadToken);
+  reloadAt(t, now);
+}, 2000);
 function reloadAt(t, pos) {
   const tok = P.loadToken;
   api.prefetch(t.id).catch(() => null).then(async (info) => {
