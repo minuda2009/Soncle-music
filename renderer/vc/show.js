@@ -129,18 +129,19 @@ export function createRecorder(stream, { kbps = 256, open = null, slice = 2000 }
  * playlist cover), falling snow, the VC name, the show title, now playing and up next.
  * `h` is the app's element helper. Returns { el, update(now, next), close() }.
  */
-export function createOnAir(h, { background, onClose }) {
+export function createOnAir(h, { background, onClose, onPick }) {
   const canvas = h('canvas', { class: 'vc-snow' });
   const now = h('div', { class: 'vc-now' });
   const next = h('div', { class: 'vc-next' });
-  const el = h('div', { class: 'vc-onair', tabindex: '-1' },
-    h('div', { class: 'vc-bg', style: background ? `background-image:url("${background}")` : '' }),
+  const bg = h('div', { class: 'vc-bg', style: background ? `background-image:url("${background}")` : '' });
+  const el = h('div', { class: 'vc-onair', tabindex: '-1', oncontextmenu: (e) => { e.preventDefault(); onPick?.(); } },
+    bg,
     h('div', { class: 'vc-shade' }),
     canvas,
     // minimal on purpose: the channel mark top right, the song (title · artist) and, quieter, the next one
     h('img', { class: 'vc-mark', src: new URL('./vc-logo.png', import.meta.url).href, alt: '' }),
     h('div', { class: 'vc-lower' }, now, next),
-    h('div', { class: 'vc-hint' }, 'Esc to leave the on-air screen'));
+    h('div', { class: 'vc-hint' }, 'Esc to leave · right-click to change the background'));
   // snow: a few hundred soft flakes, drawn at the screen's own pixel density
   const ctx = canvas.getContext('2d');
   let flakes = [], raf = 0, w = 0, ht = 0;
@@ -177,6 +178,12 @@ export function createOnAir(h, { background, onClose }) {
       const meta = (t) => (t && !t.vcJingle ? `${t.title}${t.artists?.[0]?.name ? ' · ' + t.artists[0].name : ''}` : '');
       swap(now, meta(cur));   // a jingle shows nothing
       swap(next, meta(nxt) ? 'Next · ' + meta(nxt) : '');
+    },
+    /** A new background, fading in over the old one. */
+    setBackground(url) {
+      bg.style.transition = 'opacity .8s';
+      bg.style.opacity = '0';
+      setTimeout(() => { bg.style.backgroundImage = url ? `url("${url}")` : ''; bg.style.opacity = '1'; }, 800);
     },
     close,
   };

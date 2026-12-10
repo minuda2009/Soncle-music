@@ -681,6 +681,8 @@ function itemMenu(e, it) {
     const plan = DB.playlists.find((p) => p.id === it.id && p.vc?.plan);
     if (plan) {
       const sm = planSummary(plan);
+      items.push({ icon: 'edit', label: 'Edit the plan (order, jingles)', fn: () => go('vcplan', { id: plan.id }) });
+      items.push({ icon: 'copy', label: 'Duplicate plan (start a new show from this one)', fn: () => vcDuplicatePlan(plan) });
       items.push({ icon: 'play', label: `Continue planning (song ${sm.at} of ${sm.of})`, fn: () => vcStartPlan(plan, { live: false }) });
       items.push({ icon: 'radio', label: 'Go live with this plan', fn: () => vcStartPlan(plan, { live: true }) });
     } else items.push({ icon: 'radio', label: 'Play as VC broadcast', fn: () => startBroadcast(it) });
@@ -4635,14 +4637,17 @@ function vcShowStart() {
   const bar = rehearse
     ? h('div', { class: 'vc-bar rehearse' },
       h('span', { class: 'vc-tag' }, 'Planning'), time,
+      h('button', { class: 'text-btn', title: 'The whole show as a list: drag or ↑ ↓ to change the order', onclick: () => go('vcplan', { id: VC.active?.planId }) }, 'Edit order'),
       h('button', { class: 'text-btn', title: 'Jump to just before the blend into the next song', onclick: () => vcHearSeam() }, 'Hear transition'),
       h('button', { class: 'text-btn', onclick: () => vcOnAir() }, 'On-air screen'),
+      h('button', { class: 'text-btn', onclick: () => vcChangeBackground() }, 'Background'),
       h('button', { class: 'text-btn', onclick: () => vcGoLive() }, 'Go live'),
       h('button', { class: 'text-btn', onclick: () => { vcSavePlan(true); if (!engine.paused) togglePlay(); vcShowEnd(false); toast('Plan saved. Continue any time from its menu in Playlists.'); } }, 'Done for now'))
     : h('div', { class: 'vc-bar' },
       h('span', { class: 'vc-tag live' }, 'Live'),
       h('span', { class: 'rec-dot', hidden: true }), time,
       h('button', { class: 'text-btn', onclick: () => vcOnAir() }, 'On-air screen'),
+      h('button', { class: 'text-btn', onclick: () => vcChangeBackground() }, 'Background'),
       recBtn,
       h('button', { class: 'text-btn', onclick: () => vcChapters(true) }, 'Chapters'),
       h('button', { class: 'text-btn', onclick: async () => { if (await confirmDialog('End the show?', 'This stops the broadcast and unlocks playback. A recording in progress is saved.', 'End show')) vcShowEnd(true); } }, 'End show'));
@@ -4677,23 +4682,63 @@ function vcShowTrack(t) {
   sh.log.push({ at: sh.clock.now, title: t.title || '', artist: t.artists?.[0]?.name || '', kind: t.vcJingle ? 'jingle' : t.vcSleep ? 'sleep' : 'song' });
   sh.onair?.update(t, P.queue[P.idx + 1]);
 }
-function vcOnAir() {
+// On-air background: your own picture (kept between restarts) or the cover art. Change it any time
+// from the broadcast bar's Background button or by right-clicking the on-air screen.
+const VC_BG_DB = 'soncle-vc', VC_BG_KEY = 'onair-bg';
+function vcBgStore(mode, fn) {
+  return new Promise((resolve, reject) => {
+    const open = window.indexedDB.open(VC_BG_DB, 1);
+    open.onupgradeneeded = () => open.result.createObjectStore('kv');
+    open.onerror = () => reject(open.error);
+    open.onsuccess = () => {
+      const tx = open.result.transaction('kv', mode), req = fn(tx.objectStore('kv'));
+      tx.oncomplete = () => { open.result.close(); resolve(req?.result); };
+      tx.onerror = () => { open.result.close(); reject(tx.error); };
+    };
+  });
+}
+async function vcBgUrl() {
+  if (VC.bgUrl !== undefined) return VC.bgUrl;
+  try {
+    const saved = await vcBgStore('readonly', (st) => st.get(VC_BG_KEY));
+    VC.bgUrl = saved instanceof Blob ? URL.createObjectURL(saved) : (typeof saved === 'string' ? saved : null);
+  } catch { VC.bgUrl = null; }
+  return VC.bgUrl;
+}
+const vcCover = () => thumbOf(P.current)?.replace(/=w\d+-h\d+/, '=w1920-h1080') || '';
+/** Ask for a background; resolves to its URL (and keeps it for next time), or null if dismissed. */
+function vcPickBackground() {
+  return new Promise((resolve) => {
+    const inp = h('input', { type: 'file', accept: 'image/*' });
+    inp.onchange = async () => {
+      const f = inp.files?.[0]; if (!f) return resolve(null);
+      try { await vcBgStore('readwrite', (st) => st.put(f, VC_BG_KEY)); } catch (e) { console.warn('vc: could not keep the background', e.message); }
+      if (VC.bgUrl?.startsWith('blob:')) URL.revokeObjectURL(VC.bgUrl);
+      VC.bgUrl = URL.createObjectURL(f);
+      resolve(VC.bgUrl);
+    };
+    modal(h('div', { class: 'dialog' }, h('h3', null, 'On-air background'),
+      h('p', null, 'Pick a picture for the on-air screen (Soncle keeps it for next time), or use the cover art of the song playing.'),
+      h('div', { class: 'd-actions' },
+        h('button', { class: 'text-btn', onclick: async () => { closeModal(); try { await vcBgStore('readwrite', (st) => st.delete(VC_BG_KEY)); } catch {} VC.bgUrl = null; resolve(vcCover()); } }, 'Use cover art'),
+        h('button', { class: 'text-btn', onclick: () => { closeModal(); inp.click(); } }, 'Pick picture…'))));
+  });
+}
+async function vcChangeBackground() {
+  const url = await vcPickBackground();
+  if (url == null) return;
+  VC.show?.onair?.setBackground(url);
+  toast('Background changed');
+}
+async function vcOnAir() {
   const sh = VC.show; if (!sh) return;
   if (sh.onair) { sh.onair.close(); return; }
-  const pick = (bg) => {
-    sh.onair = createOnAir(h, { background: bg, onClose: () => { if (VC.show === sh) sh.onair = null; } });
-    sh.onair.update(P.current, P.queue[P.idx + 1]);
-    toast('On-air screen: capture this window in OBS. Esc to leave.');
-  };
-  if (VC.bgUrl) return pick(VC.bgUrl);
-  // background: your own image (kept for this session), or the playlist cover
-  const inp = h('input', { type: 'file', accept: 'image/*' });
-  inp.onchange = () => { const f = inp.files?.[0]; if (f) { VC.bgUrl = URL.createObjectURL(f); pick(VC.bgUrl); } };
-  modal(h('div', { class: 'dialog' }, h('h3', null, 'On-air screen'),
-    h('p', null, 'Pick a background image for the broadcast (a misty hill-country night, a fireplace…), or use the cover art.'),
-    h('div', { class: 'd-actions' },
-      h('button', { class: 'text-btn', onclick: () => { closeModal(); pick(thumbOf(P.current)?.replace(/=w\d+-h\d+/, '=w1920-h1080') || ''); } }, 'Use cover art'),
-      h('button', { class: 'text-btn', onclick: () => { closeModal(); inp.click(); } }, 'Pick image…'))));
+  let bg = await vcBgUrl();
+  if (bg === null && VC.bgAsked !== true) { VC.bgAsked = true; bg = await vcPickBackground(); }
+  if (VC.show !== sh || sh.onair) return;
+  sh.onair = createOnAir(h, { background: bg || vcCover(), onPick: () => vcChangeBackground(), onClose: () => { if (VC.show === sh) sh.onair = null; } });
+  sh.onair.update(P.current, P.queue[P.idx + 1]);
+  toast('On-air screen: capture this window in OBS. Right-click to change the background, Esc to leave.');
 }
 async function vcRecordToggle() {
   const sh = VC.show; if (!sh) return;
@@ -4905,3 +4950,181 @@ function offerUpdate(version, asked = false) {
   } else toast(`Soncle ${version} is ready`, { label: 'Restart', fn: go });
 }
 api.onUpdateReady?.((d) => offerUpdate(d.version));
+
+// ---------- VC plan editor: the whole show as a list to arrange by hand ----------
+// Opened from the rehearsal bar ("Edit order") or a plan's menu in Playlists. Each row: drag handle,
+// clock time it starts at, role, song, length, ↑ ↓, play from here (rehearsal), remove. Between rows:
+// hear the transition, add a jingle. When this plan is playing, edits apply to the queue (the song
+// playing stays put); otherwise straight to the saved plan. Read-only during a live show.
+const VC_PLAN_CSS = `
+.vcp-head{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:4px 0 14px}
+.vcp-head .vcp-sum{opacity:.7;font-size:13px}
+.vcp-list{display:flex;flex-direction:column}
+.vcp-row{display:grid;grid-template-columns:28px 64px 64px 1fr 52px auto;gap:8px;align-items:center;padding:6px 8px;border-radius:10px;background:var(--surface-2,rgba(255,255,255,.04))}
+.vcp-row.now{outline:2px solid var(--accent,#c9a27a)}
+.vcp-row.past{opacity:.55}
+.vcp-row.dragging{opacity:.35}
+.vcp-row.drop-above{box-shadow:0 -3px 0 var(--accent,#c9a27a)}
+.vcp-row.drop-below{box-shadow:0 3px 0 var(--accent,#c9a27a)}
+.vcp-grip{cursor:grab;user-select:none;text-align:center;opacity:.6;font-size:18px;touch-action:none}
+.vcp-at{font-variant-numeric:tabular-nums;opacity:.7;font-size:12px}
+.vcp-role{font-size:11px;font-weight:600;letter-spacing:.03em;text-transform:uppercase;padding:2px 6px;border-radius:8px;text-align:center;background:rgba(255,255,255,.08)}
+.vcp-role.jingle{background:rgba(201,162,122,.25)}
+.vcp-role.sleep{background:rgba(120,150,220,.25)}
+.vcp-t{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.vcp-t small{opacity:.65;margin-left:6px}
+.vcp-len{font-variant-numeric:tabular-nums;opacity:.7;font-size:12px;text-align:right}
+.vcp-act{display:flex;gap:2px}
+.vcp-act button,.vcp-seam button{background:none;border:0;color:inherit;opacity:.75;cursor:pointer;padding:4px;border-radius:8px;display:flex;align-items:center;gap:4px;font:inherit;font-size:12px}
+.vcp-act button:hover,.vcp-seam button:hover{opacity:1;background:rgba(255,255,255,.08)}
+.vcp-act button:disabled{opacity:.25;cursor:default}
+.vcp-act svg,.vcp-seam svg{width:18px;height:18px}
+.vcp-seam{display:flex;gap:6px;justify-content:center;height:22px;align-items:center;opacity:0;transition:opacity .15s}
+.vcp-list:hover .vcp-seam,.vcp-seam:focus-within{opacity:.9}
+.vcp-ro .vcp-grip,.vcp-ro .vcp-act,.vcp-ro .vcp-seam{display:none}
+`;
+function vcPlanItems(pl) {
+  const A = VC.active;
+  const live = A?.planId === pl.id && P.queue === A.queue;
+  return { live, items: live ? P.queue : queueFromPlan(pl, withQid, vcLists()) };
+}
+function vcPlanApply(pl, items, live) {
+  if (live) { queueChanged(); return; }   // queueChanged saves the plan
+  const { tracks, flags } = planFromQueue(items, slim, vcLists());
+  pl.tracks = tracks;
+  pl.vc = { ...pl.vc, flags, updated: Date.now() };
+  persist('playlists');
+}
+VIEWS.vcplan = (ctx, { id }) => {
+  const v = ctx.view;
+  if (!document.getElementById('vcPlanCss')) document.head.append(h('style', { id: 'vcPlanCss' }, VC_PLAN_CSS));
+  const pl = DB.playlists.find((p) => p.id === id && p.vc?.plan);
+  if (!pl) { v.append(emptyState('queue', 'Plan not found', 'It may have been deleted.')); return; }
+  const list = h('div', { class: 'vcp-list' });
+  const sum = h('span', { class: 'vcp-sum' });
+  const ro = () => vcLive();
+  v.append(h('h1', { class: 'page-title' }, pl.name),
+    h('div', { class: 'vcp-head' }, sum,
+      h('button', { class: 'text-btn', onclick: () => vcStartPlan(pl, { live: false }) }, 'Rehearse from where I stopped'),
+      h('button', { class: 'text-btn', onclick: async () => { if (await confirmDialog('Go live?', `"${pl.name}" plays from the first song, exactly in this order. Pause, skip and seek are locked until you end the show.`, 'Go live')) vcStartPlan(pl, { live: true }); } }, 'Go live')),
+    h('p', { class: 'muted', style: 'margin:0 0 10px;font-size:13px' }, 'Drag ⠿ or use ↑ ↓ to change the order. Between songs: hear the transition, or add a jingle. Saved as you go.'),
+    list);
+  let dragFrom = -1;
+  const move = (from, to) => {
+    const { live, items } = vcPlanItems(pl);
+    if (from === to || from < 0 || to < 0 || to > items.length) return;
+    if (live && from === P.idx) return toast('That one is playing now');
+    const cur = live ? P.queue[P.idx] : null;
+    const [m] = items.splice(from, 1);
+    items.splice(from < to ? to - 1 : to, 0, m);
+    if (live) P.idx = P.queue.indexOf(cur);
+    vcPlanApply(pl, items, live);
+    draw();
+  };
+  const remove = (i) => {
+    const { live, items } = vcPlanItems(pl);
+    if (live && i === P.idx) return toast('That one is playing now');
+    const cur = live ? P.queue[P.idx] : null;
+    items.splice(i, 1);
+    if (live) P.idx = P.queue.indexOf(cur);
+    vcPlanApply(pl, items, live);
+    draw();
+  };
+  const addJingle = (after, e) => {
+    const jingles = vcList(/jingle/i);
+    if (!jingles.length) return toast('No jingles: make a local playlist with "Jingle" in its name');
+    showMenu(e, { title: 'Add a jingle here', sub: 'From your Jingles playlist' }, jingles.map((j) => ({ icon: 'add', label: j.title, fn: () => {
+      const { live, items } = vcPlanItems(pl);
+      const cur = live ? P.queue[P.idx] : null;
+      items.splice(after + 1, 0, { ...withQid(j), vcJingle: true, ...(VC_OUTRO.test(j.title || '') ? { vcOutro: true } : {}) });
+      if (live) P.idx = P.queue.indexOf(cur);
+      vcPlanApply(pl, items, live);
+      draw();
+    } })));
+  };
+  const hearSeam = (i) => {
+    const { live, items } = vcPlanItems(pl);
+    if (!live || !VC.active?.rehearse) return toast('Start rehearsing this plan first (button at the top)');
+    const t = items[i]; const d = t.duration || 0;
+    playAt(i, { startAt: seamSeek(d, S().crossfade || 0) });
+  };
+  const draw = () => {
+    const { live, items } = vcPlanItems(pl);
+    list.classList.toggle('vcp-ro', ro());
+    list.replaceChildren();
+    let at = 0, songs = 0, jingles = 0;
+    items.forEach((t, i) => {
+      const role = t.vcSleep ? 'sleep' : t.vcJingle ? (t.vcOutro ? 'outro' : 'jingle') : 'song';
+      if (role === 'song') songs++; else if (role !== 'sleep') jingles++;
+      const row = h('div', { class: 'vcp-row' + (live && i === P.idx ? ' now' : '') + (live && i < P.idx ? ' past' : ''), tabindex: '0', 'data-i': i },
+        h('span', { class: 'vcp-grip', title: 'Drag to move' }, '⠿'),
+        h('span', { class: 'vcp-at', title: 'Starts at, from the beginning of the show' }, formatTime(at)),
+        h('span', { class: 'vcp-role ' + (role === 'outro' ? 'jingle' : role) }, role),
+        h('span', { class: 'vcp-t' }, t.title || '', t.artists?.[0]?.name ? h('small', null, t.artists[0].name) : null),
+        h('span', { class: 'vcp-len' }, t.duration ? formatTime(t.duration) : ''),
+        h('span', { class: 'vcp-act' },
+          h('button', { title: 'Move up', disabled: i === 0, onclick: () => move(i, i - 1) }, icon('up')),
+          h('button', { title: 'Move down', disabled: i === items.length - 1, onclick: () => move(i, i + 2) }, icon('down')),
+          live && VC.active?.rehearse ? h('button', { title: 'Play from here', onclick: () => playAt(i) }, icon('play')) : null,
+          h('button', { title: 'Remove from the plan', onclick: () => remove(i) }, icon('delete'))));
+      // keyboard: Alt+↑ / Alt+↓ moves the focused row
+      row.addEventListener('keydown', (e) => {
+        if (!e.altKey || ro()) return;
+        if (e.key === 'ArrowUp' && i > 0) { e.preventDefault(); move(i, i - 1); list.querySelector(`[data-i="${i - 1}"]`)?.focus(); }
+        if (e.key === 'ArrowDown' && i < items.length - 1) { e.preventDefault(); move(i, i + 2); list.querySelector(`[data-i="${i + 1}"]`)?.focus(); }
+      });
+      // drag by the handle with the pointer (works the same with mouse, pen and touch)
+      row.querySelector('.vcp-grip').addEventListener('pointerdown', (e) => {
+        if (ro()) return;
+        e.preventDefault();
+        dragFrom = i; row.classList.add('dragging');
+        let target = -1;
+        const over = (ev) => {
+          list.querySelectorAll('.drop-above,.drop-below').forEach((x) => x.classList.remove('drop-above', 'drop-below'));
+          const r = document.elementFromPoint(ev.clientX, ev.clientY)?.closest('.vcp-row');
+          if (!r) { target = -1; return; }
+          const b = r.getBoundingClientRect(), above = ev.clientY < b.top + b.height / 2, ri = Number(r.dataset.i);
+          r.classList.add(above ? 'drop-above' : 'drop-below');
+          target = above ? ri : ri + 1;
+          const m = 60; if (ev.clientY < m) main.scrollBy(0, -12); else if (ev.clientY > innerHeight - m) main.scrollBy(0, 12);
+        };
+        const up = () => {
+          window.removeEventListener('pointermove', over); window.removeEventListener('pointerup', up);
+          row.classList.remove('dragging');
+          list.querySelectorAll('.drop-above,.drop-below').forEach((x) => x.classList.remove('drop-above', 'drop-below'));
+          if (target >= 0) move(dragFrom, target);
+          dragFrom = -1;
+        };
+        window.addEventListener('pointermove', over); window.addEventListener('pointerup', up);
+      });
+      list.append(row);
+      if (i < items.length - 1) list.append(h('div', { class: 'vcp-seam' },
+        h('button', { title: 'Hear how these two meet', onclick: () => hearSeam(i) }, icon('crossfade'), 'Hear transition'),
+        h('button', { title: 'Add a jingle here', onclick: (e) => addJingle(i, e) }, icon('add'), 'Jingle')));
+      at += t.duration || 0;
+    });
+    sum.textContent = `${songs} songs · ${jingles} jingles · ${formatTime(at)}${ro() ? ' · live now: read-only' : live ? ' · playing now' : ''}`;
+  };
+  draw();
+  // follow the show while this page is open (current song, edits from the queue panel)
+  const timer = setInterval(() => { if (!v.isConnected) return clearInterval(timer); const k = P.idx + ':' + P.queue.length; if (k !== v.dataset.k) { v.dataset.k = k; draw(); } }, 1000);
+};
+
+// A new show from an old one: the same order and jingles as a separate plan, so the original stays
+// as it was aired. Starts from the top, named with today's date.
+function vcDuplicatePlan(pl) {
+  const base = String(pl.name || 'VC plan').replace(/ · VC plan .*$/, '');
+  const copy = {
+    id: 'local_' + uid(),
+    name: `${base} · VC plan ${new Date().toLocaleDateString()}`,
+    tracks: pl.tracks.map((t) => ({ ...t })),
+    created: Date.now(),
+    vc: { ...pl.vc, plan: true, flags: [...(pl.vc?.flags || [])], pos: null, updated: Date.now(), copiedFrom: pl.id },
+  };
+  if (DB.playlists.some((p) => p.name === copy.name)) copy.name += ` (${DB.playlists.filter((p) => p.name.startsWith(copy.name)).length + 1})`;
+  DB.playlists.unshift(copy);
+  persist('playlists');
+  renderSidebar();
+  toast(`Copied as "${copy.name}". The original is unchanged.`);
+  go('vcplan', { id: copy.id });
+}
