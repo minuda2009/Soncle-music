@@ -8,6 +8,10 @@ public partial class App : Application
 {
     public App()
     {
+        // Installer and update hooks (Velopack) run first: installing, updating and uninstalling start
+        // the app with special arguments and expect it to do that job and exit, before any window.
+        // A copy run from a folder (no installer) passes straight through.
+        Velopack.VelopackApp.Build().Run();
         InitializeComponent();
     }
 

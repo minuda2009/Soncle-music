@@ -63,6 +63,7 @@ internal sealed partial class WebShell : IDisposable
     private IBotGuardPage? _botGuard;
     private readonly WebRecordings _recordings = new();
     private WebBroadcastMode? _broadcast;
+    private WebUpdates? _updates;
     private WebMediaSession? _media;
     private WebLocalFiles? _local;
     private readonly WebStreams _streams;
@@ -200,6 +201,8 @@ internal sealed partial class WebShell : IDisposable
         var env = await CoreWebView2Environment.CreateWithOptionsAsync("", Path.Combine(DataFolder, "WebView2"), options);
         await _view.EnsureCoreWebView2Async(env);
         var core = _view.CoreWebView2 ?? throw new InvalidOperationException("WebView2 did not start");
+        _updates = new WebUpdates(() => _broadcast?.On == true, Log,
+            (d) => _window.DispatcherQueue.TryEnqueue(() => Reply(core, new JsonObject { ["type"] = "event", ["event"] = "updateReady", ["data"] = d })));
 
         var s = core.Settings;
         s.IsNonClientRegionSupportEnabled = true;   // -webkit-app-region: drag in the page's CSS
@@ -970,6 +973,16 @@ internal sealed partial class WebShell : IDisposable
                 case "recReveal":
                     data = JsonValue.Create(_recordings.Reveal(Arg("path")));
                     break;
+                // installed app: version, look for an update now, restart into a downloaded one (WebUpdates.cs)
+                case "updateState":
+                    data = _updates?.State() ?? new JsonObject { ["installed"] = false };
+                    break;
+                case "updateCheck":
+                    data = _updates is { } u ? await u.CheckAsync(true) : new JsonObject { ["state"] = "not-installed" };
+                    break;
+                case "updateApply":
+                    data = JsonValue.Create(_updates?.Apply() == true);
+                    break;
                 // VC broadcast live: High priority, no power throttling, PC awake (WebBroadcastMode.cs)
                 case "broadcastMode":
                     {
@@ -1168,6 +1181,7 @@ internal sealed partial class WebShell : IDisposable
         _botGuard?.Dispose();
         _recordings.Dispose();
         _broadcast?.Dispose();
+        _updates?.Dispose();
         _media?.Dispose();
         try { _local?.Flush(); } catch { /* best effort */ }
         _http.Dispose();
