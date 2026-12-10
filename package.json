@@ -24,8 +24,8 @@
     "knowledge": "node tools/project-knowledge.mjs"
   },
   "dependencies": {
-    "music-metadata": "^12.2.3",
-    "youtubei.js": "18.2.0"
+    "music-metadata": "^13.2.1",
+    "youtubei.js": "18.3.0"
   },
   "build": {
     "appId": "com.minuda2009.soncle",
@@ -98,11 +98,11 @@
       "menuCategory": false,
       "artifactName": "Soncle-Setup-${version}.exe"
     },
-    "copyright": "Copyright \u00a9 2026 minuda2009 \u00b7 GPL-3.0-or-later",
+    "copyright": "Copyright © 2026 minuda2009 · GPL-3.0-or-later",
     "publish": []
   },
   "devDependencies": {
-    "electron": "^45.0.0",
+    "electron": "^45.7.0",
     "electron-builder": "^26.15.3",
     "eslint": "^9.39.5",
     "resedit": "^2.0.3"

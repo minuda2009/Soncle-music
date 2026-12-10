@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased: dependency updates (from Dependabot)
+
+- youtubei.js 18.2.0 → 18.3.0 (desktop and phone), music-metadata 12 → 13 (local files),
+  Electron 45.0 → 45.7.
+- GitHub Actions: checkout v7, setup-node v7, setup-dotnet v6, upload-artifact v7,
+  download-artifact v8 in every workflow.
+- Not yet: Capacitor 9 (the Android app). It needs a real migration (AGP 9, Gradle 9, Node 24 for
+  the CLI, every plugin at once) and a test on the phone, so it gets its own change.
 ## Unreleased: Songs play again when YouTube distrusts Soncle's session
 
 - **What happened.** Soncle kept the same YouTube visitor id forever. Once YouTube flagged it, every
