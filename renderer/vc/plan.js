@@ -38,7 +38,10 @@ export function resumeAt(pl) {
   if (!pos) return { idx: 0, at: 0 };
   const byId = pos.id ? pl.tracks.findIndex((t) => t.id === pos.id) : -1;
   const idx = byId >= 0 ? byId : Math.min(Math.max(0, pos.idx || 0), Math.max(0, pl.tracks.length - 1));
-  return { idx, at: byId >= 0 ? Math.max(0, pos.at || 0) : 0 };
+  let at = byId >= 0 ? Math.max(0, pos.at || 0) : 0;
+  const dur = pl.tracks[idx]?.duration || 0;
+  if (dur && at > dur - 5) at = 0;   // saved right at (or past) the end: start that song again, not a second before its end
+  return { idx, at };
 }
 
 /** One line about a plan: songs, jingles, sleep, length, where the rehearsal is. */
