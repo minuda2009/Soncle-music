@@ -2153,7 +2153,7 @@ $('#searchClear').onclick = () => { sInput.value = ''; $('#searchClear').hidden 
 
 // ================= player =================
 const engine = new Engine();
-const P = { queue: [], idx: -1, current: null, playing: false, loading: false, shuffle: false, repeat: 'off', original: null, source: '', lyrics: null, errors: 0, loadToken: 0, npTab: 'lyrics', autoFilling: false, sleep: null, radioSeed: null };
+const P = { queue: [], idx: -1, current: null, playing: false, loading: false, shuffle: false, repeat: 'off', original: null, source: '', lyrics: null, errors: 0, loadToken: 0, npTab: 'lyrics', autoFilling: false, sleep: null, radioSeed: null, vcQueue: false };
 const shortErr = (m) => { const t = String(m || '').replace(/^Error invoking remote method '[^']+': (Error: )?/, ''); return t.length > 260 ? t.slice(0, 257) + '…' : t; };
 const withQid = (t) => ({ ...slim(t), qid: uid() });
 
@@ -2177,6 +2177,7 @@ function playList(tracks, start = 0, { shuffle = false, source = '', key } = {})
   P.shuffle = shuffle;
   P.queue = q;
   P.flow = null;
+  P.vcQueue = false;
   P.source = source;
   P.sourceKey = key !== undefined ? key : pageKey();
   updateNpFrom();
@@ -2189,6 +2190,7 @@ async function playSingle(t) {
   P.original = null;
   P.shuffle = false;
   P.flow = null;
+  P.vcQueue = false;
   P.source = 'Radio • ' + t.title;
   P.sourceKey = 'radio:' + t.id;
   updateNpFrom();
@@ -2477,12 +2479,14 @@ async function gaplessInto(i) {
 
 function nextIndex() {
   if (P.idx < P.queue.length - 1) return P.idx + 1;
+  if (P.vcQueue) return null;   // a VC plan is played exactly once, whatever the repeat setting
   if (P.repeat === 'all' && P.queue.length) return 0;
   return null;
 }
 function prefetchNext() { const n = P.queue[P.idx + 1]; if (n) api.prefetch(n.id).catch(() => {}); }
 async function maybeAutofill() {
   if (!S().autoplay || P.autoFilling || P.repeat !== 'off') return;
+  if (P.vcQueue) return;   // a VC show ends with its plan: never grow it into a radio
   if (P.queue.length - P.idx > 2) return;
   if (P.flow && P.flow.queue === P.queue) { P.autoFilling = true; try { await growFlowPool(); } finally { P.autoFilling = false; } return; }
   const seed = P.queue[P.queue.length - 1];
@@ -2510,10 +2514,14 @@ function next({ auto = false, error = false } = {}) {
     persist('skips');
   }
   if (auto && !error && P.sleep?.endOfSong) { setSleep(null); engine.pause(); toast('Sleep timer: playback stopped'); return; }
-  if (auto && !error && P.repeat === 'one') { engine.seek(0); engine.play().catch(() => {}); return; }
+  if (auto && !error && P.repeat === 'one') {
+    if (P.vcQueue && P.idx >= P.queue.length - 1) { engine.pause(); return; }
+    engine.seek(0); engine.play().catch(() => {}); return;
+  }
   const n = nextIndex();
   if (n != null) return playAt(n, { viaSkip: !auto });
   if (auto) {
+    if (P.vcQueue) { engine.pause(); return; }   // the plan is over: stop, no radio and no repeat
     if (S().autoplay) maybeAutofill().then(() => { if (P.idx < P.queue.length - 1) playAt(P.idx + 1); });
     return;
   }
@@ -3676,6 +3684,7 @@ async function startFlowRadio(item) {
   // play the seed right away; the rest arrives while it plays
   P.queue = [withQid(seed)];
   P.original = null; P.shuffle = false;
+  P.vcQueue = false;
   P.source = 'Flow radio • ' + (item.title || seed.title);
   P.sourceKey = isSong ? 'radio:' + seed.id : (srcKey(item) || 'flow');
   P.radioSeed = seed.id;
@@ -4492,7 +4501,7 @@ async function startBroadcast(it) {
   const plan = planShow(songs, vcFeat, spots, { minGap: S().vcMinGap ?? 3, maxGap: S().vcMaxGap ?? 7, arrange, pinEnds: false, seam: vcFeelSeam });
   const tail = sleepTail(sleep, sleepMin * 60, { seed: Date.now() });
   P.queue = [...plan.map((p) => ({ ...withQid(p.track), vcJingle: p.jingle })), ...(outro ? [{ ...withQid(outro), vcJingle: true, vcOutro: true }] : []), ...tail.map((t) => ({ ...withQid(t), vcSleep: true }))];
-  P.flow = null; P.original = null; P.shuffle = false; P.radioSeed = null;
+  P.flow = null; P.original = null; P.shuffle = false; P.radioSeed = null; P.repeat = 'off'; P.vcQueue = true;
   P.source = 'VC broadcast • ' + it.title;
   P.sourceKey = srcKey(it) || 'vc';
   VC.active = { songs, jingles: spots, queue: P.queue, ambience, arrange, title: it.title, rehearse: !!asPlan };
@@ -4765,16 +4774,18 @@ async function vcRecordToggle() {
     sh.rec = createRecorder(stream, { kbps: 256, open: vcRecSink });
     sh.rec.start();
     sh.recAt = sh.clock.now;
+    sh.recTitle = VC.active?.title || '';   // the show may be cleared before the recording is finished
     sh.recBtn.textContent = 'Stop recording';
     sh.bar.querySelector('.rec-dot').hidden = false;
-    toast('Recording the show (the final mix, after the limiter). Keep Soncle\'s volume at 100%.');
+    const where = api.recOpen && !api.mobile ? ' It writes to Videos\\Soncle Broadcasts as it records.' : '';
+    toast('Recording the show (the final mix, after the limiter). Keep Soncle\'s volume at 100%.' + where);
   } catch (e) { sh.rec = null; toast('Could not record: ' + e.message); }
 }
 // Windows app: the recording goes straight to Videos\Soncle Broadcasts as it records (hybrid MP4),
 // so a crash keeps everything up to the last two seconds. Elsewhere it is held in memory.
 async function vcRecSink(ext) {
   if (!api.recOpen) return null;
-  const f = await api.recOpen(vcFileName(ext));
+  const f = await api.recOpen(vcFileName(ext, VC.show?.recTitle));
   const b64 = (u8) => { let s = ''; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s); };
   // fragments are small (≈64 KB every 2 s); batch them so the bridge isn't called for every box
   let buf = [], n = 0;
@@ -4798,7 +4809,7 @@ async function vcSaveRecording(sh = VC.show) {
   if (from > 0) from--;
   let log = sh.log.slice(from).map((e) => ({ ...e, at: Math.max(0, e.at - off) }));
   if (off > 1 && log[0]?.kind === 'jingle') log = log.slice(1);   // "Intro" only for a recording from the top
-  const name = vcFileName(rec.ext);
+  const name = vcFileName(rec.ext, sh.recTitle);
   try {
     const res = await rec.stop({ chapters: chapterList(log).map((c) => ({ at: c.at, title: c.text })) });
     const txt = formatChapters(log);
@@ -4813,7 +4824,7 @@ async function vcSaveRecording(sh = VC.show) {
     }
   } catch (e) { toast('The recording could not be finished: ' + e.message); }
 }
-const vcFileName = (ext) => `VC ${(VC.active?.title || 'broadcast').replace(/[^\p{L}\p{N} _-]+/gu, '').trim()} ${new Date().toISOString().slice(0, 10)}.${ext}`;
+const vcFileName = (ext, title = VC.active?.title) => `VC ${(title || 'broadcast').replace(/[^\p{L}\p{N} _-]+/gu, '').trim()} ${new Date().toISOString().slice(0, 10)}.${ext}`;
 function saveBlob(blob, name) {
   const a = h('a', { href: URL.createObjectURL(blob), download: name });
   document.body.append(a); a.click(); a.remove();
@@ -4880,7 +4891,7 @@ async function vcStartPlan(pl, { live }) {
   await loadFeats(queue.map((t) => t.id));
   if (!(await vcPrepare(queue))) return;
   P.queue = queue;
-  P.flow = null; P.original = null; P.shuffle = false; P.radioSeed = null; P.repeat = 'off';
+  P.flow = null; P.original = null; P.shuffle = false; P.radioSeed = null; P.repeat = 'off'; P.vcQueue = true;
   P.source = (live ? 'VC broadcast • ' : 'VC plan • ') + pl.name;
   P.sourceKey = 'local:' + pl.id;
   const songs = queue.filter((t) => !t.vcJingle && !t.vcSleep);
