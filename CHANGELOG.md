@@ -1,5 +1,25 @@
 # Changelog
 
+## Unreleased: VC Broadcast — a calmer on-air screen
+
+- **The captured screen now names what is playing.** A gold-accented lower third shows
+  "Vibes of Ceylon · <show>", says whether a song, jingle or the winter sleep section is playing,
+  and keeps the next item quiet underneath. Jingle titles lose the technical "VC Jingle 01" prefix.
+- **Live badge, progress line and a stronger lower-left scrim.** The screen is easier to read on any
+  cover or picture, and a thin gold line shows how far through the current item the show is.
+- **The on-air hint stays out of recordings.** It now appears only while the mouse is moving.
+
+## Unreleased: VC Broadcast — a show ends where its plan ends
+
+- **A broadcast or a saved plan now stops at its last item.** With only a couple of songs left, the
+  player was adding YouTube's "up next" songs to the queue, so a show set for two or three hours
+  could keep playing (and recording) all day. A VC queue is never extended now, and it ends once
+  even when Repeat is on.
+- **Repeat no longer leaks into a show.** A Repeat setting left over from normal listening could
+  loop the whole broadcast; starting a broadcast or a plan resets Repeat to off.
+- **Recordings keep the right file type.** When the Windows app has to record WebM instead of MP4,
+  the file is now saved as `.webm` instead of a `.mp4` that would not play.
+
 ## Unreleased: VC Broadcast — loudness measured and "feels like"
 
 - **Two loudness figures, like temperature and "feels like".** Every song Soncle measures for a show

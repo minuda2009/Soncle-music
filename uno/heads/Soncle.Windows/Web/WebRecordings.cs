@@ -31,9 +31,17 @@ internal sealed class WebRecordings : IDisposable
     public JsonNode Open(string name)
     {
         Directory.CreateDirectory(Folder);
-        var path = FreePath(Clean(name, ".mp4"));
+        var ext = Extension(name);
+        var path = FreePath(Clean(name, ext));
         var fs = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.Read, 1 << 16);
         lock (_gate) { _open[++_next] = fs; return new JsonObject { ["id"] = _next, ["path"] = path }; }
+    }
+
+    /// <summary>The page's extension, so a WebM fallback is not saved with an MP4 name.</summary>
+    private static string Extension(string name)
+    {
+        var ext = Path.GetExtension(name ?? "").ToLowerInvariant();
+        return ext is ".mp4" or ".webm" or ".ogg" ? ext : ".mp4";
     }
 
     public void Write(int id, string base64)
