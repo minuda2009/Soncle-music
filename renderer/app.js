@@ -4684,6 +4684,7 @@ function vcShowStart() {
   sh.timer = setInterval(() => {
     if (VC.show !== sh) return;
     time.textContent = formatTime(sh.clock.now);
+    sh.onair?.progress?.(engine.currentTime || 0, engine.duration || 0);
     if (VC.active?.rehearse && VC.active.planId && ++sh.ticks % 30 === 0 && !engine.paused) vcSavePlan(true);   // where you are, every 15 s
     if (sh.rec) {
       if (engine.paused) sh.rec.pause(); else sh.rec.resume();
@@ -4761,8 +4762,9 @@ async function vcOnAir() {
   let bg = await vcBgUrl();
   if (bg === null && VC.bgAsked !== true) { VC.bgAsked = true; bg = await vcPickBackground(); }
   if (VC.show !== sh || sh.onair) return;
-  sh.onair = createOnAir(h, { background: bg || vcCover(), onPick: () => vcChangeBackground(), onClose: () => { if (VC.show === sh) sh.onair = null; } });
+  sh.onair = createOnAir(h, { background: bg || vcCover(), title: VC.active?.title || '', onPick: () => vcChangeBackground(), onClose: () => { if (VC.show === sh) sh.onair = null; } });
   sh.onair.update(P.current, P.queue[P.idx + 1]);
+  sh.onair.progress(engine.currentTime || 0, engine.duration || 0);
   toast('On-air screen: capture this window in OBS. Right-click to change the background, Esc to leave.');
 }
 async function vcRecordToggle() {
