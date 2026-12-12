@@ -7,6 +7,7 @@ import { planShow, parseChosicCsv, matchChosic, createBed, trimSet, sleepTail } 
 import { analyze as feelAnalyze, feelsLike, levelOf, seamJump, median as feelMedian } from './vc/feel.js';
 import { planFromQueue, queueFromPlan, resumeAt, planSummary, seamSeek } from './vc/plan.js';
 import { formatChapters, chapterList, createClock, createRecorder, createOnAir, ONAIR_CSS } from './vc/show.js';
+import { createOnAirCanvas } from './vc/onair-canvas.js';
 import { parseLrc } from './lrc.js';
 import { hexToHsl, themeVars, dominantHue } from './palette.js';
 import { sample as sampleAudio, SR as SAMPLE_RATE } from './flow/sampler.js';
@@ -4690,7 +4691,7 @@ function vcShowStart() {
   const clock = createClock(() => !engine.paused);
   clock.start();
   const time = h('span', { class: 'vc-time' }, '0:00');
-  const recBtn = h('button', { class: 'text-btn', onclick: () => vcRecordToggle() }, 'Record');
+  const recBtn = h('button', { class: 'text-btn', title: 'Record the on-air screen and the final mix (right-click for audio only)', onclick: () => vcRecordToggle('video'), oncontextmenu: (e) => vcRecordMenu(e) }, 'Record');
   const rehearse = !!VC.active?.rehearse;
   const bar = rehearse
     ? h('div', { class: 'vc-bar rehearse' },
@@ -4713,13 +4714,14 @@ function vcShowStart() {
   api.showActive?.(true).catch(() => {});
   document.body.classList.toggle('vc-live', !rehearse);
   if (!rehearse) api.broadcastMode?.(true).then((r) => r?.processes && console.info(`vc: broadcast mode, ${r.processes} processes at high priority`)).catch((e) => console.warn('vc: broadcast mode', e.message));
-  VC.show = { clock, log: [], rec: null, onair: null, bar, time, recBtn, timer: null, ending: false, doneAt: 0, warned: false, ticks: 0 };
+  VC.show = { clock, log: [], rec: null, recOnAir: null, recMode: 'video', onair: null, bar, time, recBtn, timer: null, ending: false, doneAt: 0, warned: false, ticks: 0 };
   const sh = VC.show;
   vcUseEq();
   sh.timer = setInterval(() => {
     if (VC.show !== sh) return;
     time.textContent = formatTime(sh.clock.now);
     sh.onair?.progress?.(engine.currentTime || 0, engine.duration || 0);
+    sh.recOnAir?.progress(engine.currentTime || 0, engine.duration || 0);
     if (VC.active?.rehearse && VC.active.planId && ++sh.ticks % 30 === 0 && !engine.paused) vcSavePlan(true);   // where you are, every 15 s
     if (sh.rec) {
       if (engine.paused) sh.rec.pause(); else sh.rec.resume();
@@ -4742,6 +4744,7 @@ function vcShowTrack(t) {
   const sh = VC.show; if (!sh || !t) return;
   sh.log.push({ at: sh.clock.now, title: t.title || '', artist: t.artists?.[0]?.name || '', kind: t.vcJingle ? 'jingle' : t.vcSleep ? 'sleep' : 'song' });
   sh.onair?.update(t, P.queue[P.idx + 1]);
+  sh.recOnAir?.update(t, P.queue[P.idx + 1]);
 }
 // On-air background: your own picture (kept between restarts) or the cover art. Change it any time
 // from the broadcast bar's Background button or by right-clicking the on-air screen.
@@ -4789,6 +4792,7 @@ async function vcChangeBackground() {
   const url = await vcPickBackground();
   if (url == null) return;
   VC.show?.onair?.setBackground(url);
+  VC.show?.recOnAir?.setBackground(url);
   toast('Background changed');
 }
 async function vcOnAir() {
@@ -4802,21 +4806,46 @@ async function vcOnAir() {
   sh.onair.progress(engine.currentTime || 0, engine.duration || 0);
   toast('On-air screen: capture this window in OBS. Right-click to change the background, Esc to leave.');
 }
-async function vcRecordToggle() {
+function vcRecordMenu(e) {
+  e?.preventDefault();
+  const sh = VC.show; if (!sh) return;
+  if (sh.rec) return vcSaveRecording();
+  showMenu(e, { title: 'Record the show', sub: 'The final mix, after the limiter' }, [
+    { icon: 'play', label: 'Video + audio (on-air)', fn: () => vcRecordToggle('video') },
+    { icon: 'audioFile', label: 'Audio only', fn: () => vcRecordToggle('audio') },
+  ]);
+}
+async function vcRecordToggle(mode = 'video') {
   const sh = VC.show; if (!sh) return;
   if (sh.rec) return vcSaveRecording();
   try {
-    const stream = engine.outputStream();
-    if (!stream) throw new Error('Start playing first');
-    sh.rec = createRecorder(stream, { kbps: 256, open: vcRecSink });
+    const audio = engine.outputStream();
+    if (!audio) throw new Error('Start playing first');
+    let stream = audio;
+    if (mode === 'video') {
+      const bg = await vcBgUrl();
+      sh.recOnAir = createOnAirCanvas({ background: bg || vcCover() });
+      sh.recOnAir.update(P.current, P.queue[P.idx + 1]);
+      sh.recOnAir.progress(engine.currentTime || 0, engine.duration || 0);
+      sh.recOnAir.start();
+      const video = sh.recOnAir.stream(30);
+      stream = new window.MediaStream([...video.getVideoTracks(), ...audio.getAudioTracks()]);
+    }
+    sh.recMode = mode;
+    sh.rec = createRecorder(stream, { kbps: 256, open: vcRecSink, videoKbps: 4000 });
     sh.rec.start();
     sh.recAt = sh.clock.now;
     sh.recTitle = VC.active?.title || '';   // the show may be cleared before the recording is finished
     sh.recBtn.textContent = 'Stop recording';
     sh.bar.querySelector('.rec-dot').hidden = false;
     const where = api.recOpen && !api.mobile ? ' It writes to Videos\\Soncle Broadcasts as it records.' : '';
-    toast('Recording the show (the final mix, after the limiter). Keep Soncle\'s volume at 100%.' + where);
-  } catch (e) { sh.rec = null; toast('Could not record: ' + e.message); }
+    const what = mode === 'video' ? 'Recording the on-air screen and the final mix' : 'Recording the final mix (audio only)';
+    toast(`${what}. Keep Soncle's volume at 100%.${where}`);
+  } catch (e) {
+    sh.rec = null;
+    sh.recOnAir?.destroy(); sh.recOnAir = null;
+    toast('Could not record: ' + e.message);
+  }
 }
 // Windows app: the recording goes straight to Videos\Soncle Broadcasts as it records (hybrid MP4),
 // so a crash keeps everything up to the last two seconds. Elsewhere it is held in memory.
@@ -4860,6 +4889,7 @@ async function vcSaveRecording(sh = VC.show) {
       toast(`Saved ${name} (${(res.size / 1048576).toFixed(0)} MB) and its chapters`);
     }
   } catch (e) { toast('The recording could not be finished: ' + e.message); }
+  finally { sh.recOnAir?.destroy(); sh.recOnAir = null; }
 }
 const vcFileName = (ext, title = VC.active?.title) => `VC ${(title || 'broadcast').replace(/[^\p{L}\p{N} _-]+/gu, '').trim()} ${new Date().toISOString().slice(0, 10)}.${ext}`;
 function saveBlob(blob, name) {

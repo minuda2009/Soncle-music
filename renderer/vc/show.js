@@ -53,19 +53,23 @@ export function createClock(isPlaying) {
   };
 }
 
-/** Record a MediaStream (the engine's final output) to an Opus/WebM file, pausing with the music. */
 /**
- * Records the show. MP4 (AAC) when the browser can, written as a hybrid MP4 (see mp4.js): to disk
- * as it records when `open` gives a file sink, and finished with the duration and chapters on stop.
- * Falls back to WebM/Opus held in memory. `open(ext)` → { write(bytes), patch(offset, bytes),
- * close() → { path?, blob? } }, or null for memory.
+ * Records the show. MP4 (AAC, or H.264 + AAC with the on-air video) when the browser can, written
+ * as a hybrid MP4 (see mp4.js): to disk as it records when `open` gives a file sink, and finished
+ * with the duration and chapters on stop. Falls back to WebM/Opus held in memory.
+ * `open(ext)` → { write(bytes), patch(offset, bytes), close() → { path?, blob? } }, or null for memory.
  */
-export function createRecorder(stream, { kbps = 256, open = null, slice = 2000 } = {}) {
-  const types = ['audio/mp4;codecs=mp4a.40.2', 'audio/mp4;codecs=opus', 'audio/mp4', 'audio/webm;codecs=opus', 'audio/webm', 'audio/ogg;codecs=opus'];
+export function createRecorder(stream, { kbps = 256, videoKbps = 4000, open = null, slice = 2000 } = {}) {
+  const hasVideo = !!stream.getVideoTracks?.().length;
+  const types = hasVideo
+    ? ['video/mp4;codecs=avc1.42E01E,mp4a.40.2', 'video/mp4;codecs=avc1,mp4a.40.2', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm']
+    : ['audio/mp4;codecs=mp4a.40.2', 'audio/mp4;codecs=opus', 'audio/mp4', 'audio/webm;codecs=opus', 'audio/webm', 'audio/ogg;codecs=opus'];
   const type = types.find((t) => window.MediaRecorder?.isTypeSupported?.(t));
   if (!type) throw new Error('Recording is not supported here');
-  const ext = type.startsWith('audio/mp4') ? 'mp4' : type.includes('ogg') ? 'ogg' : 'webm';
-  const rec = new MediaRecorder(stream, { mimeType: type, audioBitsPerSecond: kbps * 1000 });
+  const ext = type.includes('mp4') ? 'mp4' : type.includes('ogg') ? 'ogg' : 'webm';
+  const opts = { mimeType: type, audioBitsPerSecond: kbps * 1000 };
+  if (hasVideo) opts.videoBitsPerSecond = videoKbps * 1000;
+  const rec = new MediaRecorder(stream, opts);
   const hybrid = ext === 'mp4' ? createHybridMp4() : null;
   let sink = null, chain = Promise.resolve(), failed = null, active = 0, since = 0;
   const mem = () => {
@@ -130,6 +134,37 @@ export function createRecorder(stream, { kbps = 256, open = null, slice = 2000 }
  * sleep section) and what comes next. The show/playlist name is deliberately not shown.
  * `h` is the app's element helper. Returns { el, update(cur, next), progress(now, dur), close() }.
  */
+const cleanTitle = (t) => {
+  const raw = String(t?.title || '').trim();
+  if (!t?.vcJingle) return raw;
+  const stripped = raw.replace(/^VC\s+Jingle\s*\d*\s*(?:[-–—:·]\s*)?/i, '').trim();
+  return stripped || raw;
+};
+const metaOf = (t) => {
+  if (!t) return '';
+  const a = t.artists?.[0]?.name || '';
+  const title = cleanTitle(t);
+  return a ? `${title} · ${a}` : title;
+};
+const roleOf = (t) => (t?.vcSleep ? 'Winter sleep' : t?.vcOutro ? 'Outro' : t?.vcJingle ? 'Jingle' : 'Now playing');
+const nextOf = (t) => {
+  if (!t) return '';
+  if (t.vcJingle) return `Jingle · ${cleanTitle(t)}`;
+  if (t.vcSleep) return `Winter sleep · ${cleanTitle(t)}`;
+  return metaOf(t);
+};
+/** What the on-air card says for the current and next queue item. Shared with the canvas recorder. */
+export function onAirLabels(cur, nxt) {
+  return {
+    role: roleOf(cur),
+    title: cleanTitle(cur),
+    artist: cur && !cur.vcJingle && !cur.vcSleep ? (cur.artists?.[0]?.name || '') : '',
+    next: nextOf(nxt),
+    jingle: !!cur?.vcJingle,
+    sleep: !!cur?.vcSleep,
+  };
+}
+
 export function createOnAir(h, { background, onClose, onPick }) {
   const canvas = h('canvas', { class: 'vc-snow' });
   const showLine = h('div', { class: 'vc-showline' }, h('span', { class: 'vc-rule' }), h('span', { class: 'vc-show' }, 'Vibes of Ceylon'));
@@ -198,38 +233,17 @@ export function createOnAir(h, { background, onClose, onPick }) {
     node.classList.add('fading');
     setTimeout(() => { node.textContent = text; node.classList.remove('fading'); }, 500);
   };
-  const cleanTitle = (t) => {
-    const raw = String(t?.title || '').trim();
-    if (!t?.vcJingle) return raw;
-    const stripped = raw.replace(/^VC\s+Jingle\s*\d*\s*(?:[-–—:·]\s*)?/i, '').trim();
-    return stripped || raw;
-  };
-  const meta = (t) => {
-    if (!t) return '';
-    const a = t.artists?.[0]?.name || '';
-    const title = cleanTitle(t);
-    return a ? `${title} · ${a}` : title;
-  };
-  const roleOf = (t) => (t?.vcSleep ? 'Winter sleep' : t?.vcOutro ? 'Outro' : t?.vcJingle ? 'Jingle' : 'Now playing');
-  const nextOf = (t) => {
-    if (!t) return '';
-    if (t.vcJingle) return `Jingle · ${cleanTitle(t)}`;
-    if (t.vcSleep) return `Winter sleep · ${cleanTitle(t)}`;
-    return meta(t);
-  };
   return {
     el,
     update(cur, nxt) {
-      const r = roleOf(cur);
-      role.className = 'vc-role' + (cur?.vcJingle ? ' jingle' : cur?.vcSleep ? ' sleep' : '');
-      swap(role, r);
-      swap(song, cleanTitle(cur));
-      const a = cur && !cur.vcJingle && !cur.vcSleep ? (cur.artists?.[0]?.name || '') : '';
-      artist.hidden = !a;
-      swap(artist, a);
-      const n = nextOf(nxt);
-      nextLine.hidden = !n;
-      swap(nextText, n);
+      const l = onAirLabels(cur, nxt);
+      role.className = 'vc-role' + (l.jingle ? ' jingle' : l.sleep ? ' sleep' : '');
+      swap(role, l.role);
+      swap(song, l.title);
+      artist.hidden = !l.artist;
+      swap(artist, l.artist);
+      nextLine.hidden = !l.next;
+      swap(nextText, l.next);
       bar.style.width = '0%';   // the show clock fills it from here
     },
     /** How far through the current item the show is (0..1), for the thin bottom line. */

@@ -2,6 +2,10 @@
 
 ## Unreleased: VC Broadcast — warmer sound, smoother blends, a calmer on-air card
 
+- **The recording is the show, not just the audio.** Record now captures the on-air card as 1080p
+  video with the final mix into one Hybrid MP4 (H.264/AAC where the browser supports it; otherwise
+  the browser's MP4 codec, with WebM as the last resort). Right-click Record for an audio-only file;
+  no separate audio file is made unless you ask for it.
 - **VC Warm is the show's default EQ, and the curve is refined.** Less 125–250 Hz mud, a gentle
   2 kHz presence lift and a soft top, with the preamp lowered to leave headroom. The show applies it
   automatically; your own EQ is put back when the show ends (or kept if you changed it during the
