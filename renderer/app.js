@@ -698,11 +698,11 @@ function itemMenu(e, it) {
 }
 
 // ================= dialogs & local playlists =================
-function modal(content) {
+function modal(content, onClose) {
   const m = $('#modal');
   m.replaceChildren(content);
   m.hidden = false;
-  m.onmousedown = (e) => { if (e.target === m) closeModal(); };
+  m.onmousedown = (e) => { if (e.target === m) { closeModal(); onClose?.(); } };
 }
 function closeModal() { $('#modal').hidden = true; }
 // Sign-in happens in your own browser (Google blocks it inside apps), in a separate window and profile.
@@ -3546,7 +3546,7 @@ function wire() {
 // tempo stays in a comfortable band and keys stay harmonically compatible. Tempo/key/energy come
 // from analysing ~30 s of each song locally (no external service) and are remembered, so radios
 // get better over time; with nothing known yet it falls back to YouTube's order.
-const FLOW = { feats: new Map(), asked: new Set(), queue: [], running: 0, worker: null, jobs: new Map(), jobId: 0, failed: new Set(), tries: new Map() };
+const FLOW = { feats: new Map(), asked: new Set(), queue: [], running: 0, preparing: 0, worker: null, jobs: new Map(), jobId: 0, failed: new Set(), tries: new Map() };
 const featOf = (id) => FLOW.feats.get(id) || null;
 // Energy is compared by its rank among the songs we know (raw values sit in a narrow band).
 let energyIdx = { n: -1, sorted: [] };
@@ -3611,13 +3611,14 @@ async function ensureFeatures(tracks, { front = false } = {}) {
 let onBattery = false;
 // While a radio is new (its first songs) the whole pool is measured back to back; afterwards it
 // drops to low priority (idle time) for songs added later.
-const flowFast = () => !!(P.flow && P.flow.queue === P.queue && P.idx < 3 && flowCoverage(P.flow.pool, featOf, FLOW.failed).pending > 0);
+const flowFast = () => FLOW.preparing > 0 || !!(P.flow && P.flow.queue === P.queue && P.idx < 3 && flowCoverage(P.flow.pool, featOf, FLOW.failed).pending > 0);
 async function pumpAnalysis() {
   if (engine.xfading || P.xfPending) { setTimeout(pumpAnalysis, 3000); return; }   // never during a blend
   while (FLOW.running < 1 && FLOW.queue.length) {
     const t = FLOW.queue.shift();
-    // on battery only the free job (the song playing now, from bytes already downloaded) runs
-    if (onBattery && !isLocal(t) && t.id !== P.current?.id) { FLOW.queue.push(t); if (FLOW.queue.every((x) => x.id !== P.current?.id)) return; continue; }
+    // on battery only the free job (the song playing now, from bytes already downloaded) runs,
+    // unless the user is explicitly preparing a broadcast: then they asked for the full analysis
+    if (onBattery && !FLOW.preparing && !isLocal(t) && t.id !== P.current?.id) { FLOW.queue.push(t); if (FLOW.queue.every((x) => x.id !== P.current?.id)) return; continue; }
     if (FLOW.feats.has(t.id)) continue;
     FLOW.running++;
     (async () => {
@@ -4526,8 +4527,9 @@ async function startBroadcast(it) {
   const ask = await vcAskArrange(pool, sleep);
   if (ask == null) return;
   const { arrange, songsMin, sleepMin, plan: asPlan } = ask;
-  await loadFeats([...pool, ...jingles, ...sleep].map((t) => t.id));
-  if (!(await vcPrepare([...pool, ...jingles]))) return;
+  const prepare = [...pool, ...jingles, ...(sleepMin > 0 ? sleep : [])];
+  await loadFeats(prepare.map((t) => t.id));
+  if (!(await vcPrepare(prepare, { allowSkip: !asPlan }))) return;
   // a long pool is cut to the length asked for, dropping the songs that fit a calm show worst
   const songs = songsMin > 0 ? trimSet(pool, vcFeat, { targetSec: songsMin * 60 }) : pool;
   // show structure: a jingle named "…outro / sign off / goodnight…" closes the songs, before the sleep section
@@ -4558,8 +4560,11 @@ async function startBroadcast(it) {
   toast(`${asPlan ? 'VC plan (saved as you go)' : 'VC broadcast'}: ${songs.length}${songs.length < pool.length ? ` of ${pool.length}` : ''} songs, ${n} jingle${n === 1 ? '' : 's'}${tail.length ? `, ${Math.round(sleepMin)} min sleep section` : ''}${jingles.length ? '' : ' (make a local playlist named "VC Jingles" to add them)'}${ambience.length ? ', ambience on' : ''}`);
 }
 // Before a show: measure every song (tempo, key, energy; loudness of local files) so the order and the
-// levels are right from the first song. Runs in the background queue; "Start now" skips the wait.
-function vcPrepare(tracks) {
+// levels are right from the first song. A saved plan waits for all of them; a new broadcast can be
+// started anyway, and its order improves as the rest are measured.
+function vcPrepare(tracks, { allowSkip = true } = {}) {
+  tracks = [...new Map((tracks || []).filter((t) => t?.id).map((t) => [t.id, t])).values()];
+  FLOW.preparing++;
   ensureFeatures(tracks, { front: true });
   const locals = tracks.filter((t) => isLocal(t) && !DB.feel?.[t.id]);
   let loudDone = 0;
@@ -4567,18 +4572,22 @@ function vcPrepare(tracks) {
   return new Promise((resolve) => {
     const status = h('p', null, 'Measuring…');
     let timer = null;
-    const done = (v) => { clearInterval(timer); closeModal(); resolve(v); };
+    const done = (v) => {
+      FLOW.preparing = Math.max(0, FLOW.preparing - 1);
+      clearInterval(timer); closeModal(); resolve(v);
+    };
     const tick = () => {
       const measured = tracks.filter((t) => FLOW.feats.has(t.id) || FLOW.failed.has(t.id)).length;
-      status.textContent = `Measured ${measured} of ${tracks.length} songs${locals.length ? ` • loudness of ${loudDone} of ${locals.length} local files` : ''}. Streams use YouTube's own loudness measurement.`;
+      const failed = tracks.filter((t) => FLOW.failed.has(t.id)).length;
+      status.textContent = `Measured ${measured - failed} of ${tracks.length} songs${failed ? ` • ${failed} could not be measured` : ''}${locals.length ? ` • loudness of ${loudDone} of ${locals.length} local files` : ''}. Streams use YouTube's own loudness measurement.`;
       if (measured >= tracks.length && loudDone >= locals.length) done(true);
     };
     modal(h('div', { class: 'dialog' }, h('h3', null, 'Getting the broadcast ready'),
-      h('p', null, 'Soncle is measuring every song so the order and the levels are right from the start. This takes about 3 seconds a song.'),
+      h('p', null, 'Soncle is measuring every song so the order and the levels are right from the start. This takes about 3 seconds a song; the show starts when every song is measured.'),
       status,
       h('div', { class: 'd-actions' },
         h('button', { class: 'text-btn', onclick: () => done(false) }, 'Cancel'),
-        h('button', { class: 'text-btn', onclick: () => done(true) }, 'Start now'))));
+        allowSkip ? h('button', { class: 'text-btn', onclick: () => done(true) }, 'Start anyway') : null)), () => done(false));
     tick(); timer = setInterval(tick, 1000);
   });
 }
@@ -4633,7 +4642,7 @@ function vcAskArrange(pool, sleep) {
       h('div', { class: 'd-actions' },
         h('button', { class: 'text-btn', onclick: () => done(null) }, 'Cancel'),
         h('button', { class: 'text-btn', onclick: () => done(false) }, 'Keep my order'),
-        h('button', { class: 'text-btn', onclick: () => done(true) }, 'Re-arrange'))));
+        h('button', { class: 'text-btn', onclick: () => done(true) }, 'Re-arrange'))), () => resolve(null));
   });
 }
 // re-arrange what hasn't played yet once more songs are measured (same rule as Flow radio)
@@ -4790,7 +4799,7 @@ function vcPickBackground() {
       h('p', null, 'Pick a picture for the on-air screen (Soncle keeps it for next time), or use the cover art of the song playing.'),
       h('div', { class: 'd-actions' },
         h('button', { class: 'text-btn', onclick: async () => { closeModal(); try { await vcBgStore('readwrite', (st) => st.delete(VC_BG_KEY)); } catch {} VC.bgUrl = null; resolve(vcCover()); } }, 'Use cover art'),
-        h('button', { class: 'text-btn', onclick: () => { closeModal(); inp.click(); } }, 'Pick picture…'))));
+        h('button', { class: 'text-btn', onclick: () => { closeModal(); inp.click(); } }, 'Pick picture…'))), () => resolve(null));
   });
 }
 async function vcChangeBackground() {
@@ -4975,7 +4984,7 @@ async function vcStartPlan(pl, { live }) {
   if (queue.length < 2) return toast('This plan has fewer than two items');
   const ambience = vcList(/ambien|fireplace|bed/i);
   await loadFeats(queue.map((t) => t.id));
-  if (!(await vcPrepare(queue))) return;
+  if (!(await vcPrepare(queue, { allowSkip: false }))) return;
   P.queue = queue;
   P.flow = null; P.original = null; P.shuffle = false; P.radioSeed = null; P.repeat = 'off'; P.vcQueue = true;
   P.source = (live ? 'VC broadcast • ' : 'VC plan • ') + pl.name;
