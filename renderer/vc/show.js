@@ -155,12 +155,14 @@ const nextOf = (t) => {
 };
 /** What the on-air card says for the current and next queue item. Shared with the canvas recorder. */
 export function onAirLabels(cur, nxt) {
+  const jingle = !!cur?.vcJingle;
   return {
-    role: roleOf(cur),
-    title: cleanTitle(cur),
+    // A jingle is a station ident, not a song: leave the current-playing slot empty.
+    role: jingle ? '' : roleOf(cur),
+    title: jingle ? '' : cleanTitle(cur),
     artist: cur && !cur.vcJingle && !cur.vcSleep ? (cur.artists?.[0]?.name || '') : '',
     next: nextOf(nxt),
-    jingle: !!cur?.vcJingle,
+    jingle,
     sleep: !!cur?.vcSleep,
   };
 }
@@ -233,15 +235,21 @@ export function createOnAir(h, { background, live = true, onClose, onPick }) {
     node.classList.add('fading');
     setTimeout(() => { node.textContent = text; node.classList.remove('fading'); }, 500);
   };
+  const setText = (node, text, show) => {
+    if (!show) { node.hidden = true; return; }
+    const wasHidden = node.hidden;
+    node.hidden = false;
+    if (wasHidden) { node.textContent = text; node.classList.remove('fading'); }   // no empty gap after a jingle
+    else swap(node, text);
+  };
   return {
     el,
     update(cur, nxt) {
       const l = onAirLabels(cur, nxt);
       role.className = 'vc-role' + (l.jingle ? ' jingle' : l.sleep ? ' sleep' : '');
-      swap(role, l.role);
-      swap(song, l.title);
-      artist.hidden = !l.artist;
-      swap(artist, l.artist);
+      setText(role, l.role, !!l.role);
+      setText(song, l.title, !!l.title);
+      setText(artist, l.artist, !!l.artist);
       nextLine.hidden = !l.next;
       swap(nextText, l.next);
       bar.style.width = '0%';   // the show clock fills it from here
@@ -281,7 +289,9 @@ export const ONAIR_CSS = `
 .vc-onair .vc-role{font:600 max(8px,.56vw)/1 'Nirmala UI','Iskoola Pota',system-ui;letter-spacing:.22em;text-transform:uppercase;color:#e8c9a0;opacity:.9;margin-bottom:.6vh;transition:opacity .5s}
 .vc-onair .vc-role.jingle{color:#f3d7a8}
 .vc-onair .vc-role.sleep{color:#b9c9ea}
+.vc-onair .vc-role[hidden]{display:none}
 .vc-onair .vc-title{font:500 max(21px,2.15vw)/1.12 'Nirmala UI','Iskoola Pota',system-ui;letter-spacing:.005em;text-wrap:balance;transition:opacity .5s}
+.vc-onair .vc-title[hidden]{display:none}
 .vc-onair .vc-artist{font:400 max(12px,.92vw)/1.3 'Nirmala UI','Iskoola Pota',system-ui;opacity:.78;margin-top:.45vh;transition:opacity .5s}
 .vc-onair .vc-artist[hidden]{display:none}
 .vc-onair .vc-nextline{display:flex;align-items:baseline;gap:.6vw;margin-top:1.3vh;font:400 max(10px,.74vw)/1.3 'Nirmala UI','Iskoola Pota',system-ui;opacity:.72}

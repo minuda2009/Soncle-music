@@ -107,7 +107,7 @@ export function planFlow(seed, pool, feat, o = {}) {
   const stepScore = (p, pf, c, step) => {
     const cf = feat(c.id);
     const tr = transition(p, pf, c, cf);
-    let s = tr.score * (0.45 + 0.4 * tr.sure) + (rel.get(c.id) ?? 0.5) * (0.35 - 0.2 * tr.sure);
+    let s = tr.score * (0.45 + 0.4 * tr.sure) + (rel.get(c.id) ?? 0.5) * Math.max(0, (o.relWeight ?? 0.35) - 0.2 * tr.sure);
     // an extra seam penalty 0..1 from the caller (VC broadcast: how jarring the join's loudness feels)
     if (o.seam) s -= (o.seam(p, c) ?? 0) * 0.3;
     // keep the tempo in a comfortable band around the seed so the radio doesn't drift away
@@ -116,6 +116,14 @@ export function planFlow(seed, pool, feat, o = {}) {
     if (o.arc) {
       const e = energyOf(c, cf), pos = total > 1 ? step / (total - 1) : 0;
       s -= Math.abs(e.e - o.arc(pos)) * 0.45 * e.c;
+    }
+    // A soothing set prefers small steps: a rise is expensive (more so later in the show), and a
+    // sudden cliff down is not a "flow" either.
+    if (o.soothe) {
+      const ea = energyOf(p, pf), eb = energyOf(c, cf);
+      const rise = eb.e - ea.e;
+      if (rise > 0) s -= rise * (0.35 + 0.35 * (total > 1 ? step / (total - 1) : 0));
+      else s -= Math.max(0, -rise - 0.25) * 0.15;
     }
     // themes that should sit together at a point in the set (e.g. the carols in the middle)
     if (o.themes) for (const th of o.themes) {
@@ -247,7 +255,7 @@ export function refineSet(order, feat, o = {}) {
     const k = a * n + b;
     if (!seam.has(k)) {
       const tr = transition(order[a], F[a], order[b], F[b]);
-      seam.set(k, (1 - tr.score) * (0.4 + 0.6 * tr.sure) + (o.seam ? (o.seam(order[a], order[b]) ?? 0) * 0.5 : 0));
+      seam.set(k, (1 - tr.score) * (0.4 + 0.6 * tr.sure) + (o.seam ? (o.seam(order[a], order[b]) ?? 0) * (o.soothe ? 0.75 : 0.5) : 0));
     }
     return seam.get(k);
   };
@@ -267,6 +275,13 @@ export function refineSet(order, feat, o = {}) {
         if (artist[p[k]] && artist[p[k]] === artist[p[k - 1]]) c += 0.35;
         if (k > 1 && artist[p[k]] && artist[p[k]] === artist[p[k - 2]]) c += 0.1;
         if (year[p[k]] && year[p[k - 1]]) c += Math.min(0.25, Math.max(0, Math.abs(year[p[k]] - year[p[k - 1]]) - 8) * 0.012);
+        if (o.soothe) {
+          const prev = E[p[k - 1]].e, cur = E[p[k]].e;
+          const rise = cur - prev;
+          if (rise > 0) c += rise * (0.25 + 0.35 * (k / (n - 1)));
+          else c += Math.max(0, -rise - 0.25) * 0.15;
+          if (k < n - 1) c += Math.max(0, cur - (prev + E[p[k + 1]].e) / 2) * 1.1;   // no energy spike between calmer neighbours
+        }
       }
     }
     return c;
@@ -286,6 +301,17 @@ export function refineSet(order, feat, o = {}) {
       const c = cost(q);
       if (c < best - 1e-9) { best = c; p = q; improved = true; }
     }
+    // insertion: move one song to a better slot (swaps and reversals can't always fix a misfit)
+    for (let a = lo; a < hi; a++) for (let b = lo; b < hi; b++) {
+      if (a === b) continue;
+      const q = p.slice();
+      const [x] = q.splice(a, 1);
+      q.splice(b, 0, x);
+      const c = cost(q);
+      if (c < best - 1e-9) { best = c; p = q; improved = true; }
+    }
   }
-  return p.map((i) => order[i]);
+  const result = p.map((i) => order[i]);
+  Object.defineProperty(result, 'cost', { value: best, enumerable: false });
+  return result;
 }

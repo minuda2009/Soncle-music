@@ -1,7 +1,7 @@
 // Soncle · by minuda2009 (https://github.com/minuda2009) · GPL-3.0-or-later
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { planShow, parseChosicCsv, matchChosic, ARCS } from '../renderer/vc/broadcast.js';
+import { planShow, parseChosicCsv, matchChosic, ARCS, curation } from '../renderer/vc/broadcast.js';
 
 const song = (i, title = 'Song ' + i, artist = 'A' + (i % 5)) => ({ id: 's' + i, title, artists: [{ name: artist }] });
 const songs = Array.from({ length: 33 }, (_, i) => song(i));
@@ -181,3 +181,27 @@ test('a stopped ambience bed stays stopped', async () => {
   bed.stop(0.01); bed.play();
   assert.equal(bed.playing, false);
 });
+
+test('soothing curation: calm ends and no large energy jumps', () => {
+  const list = Array.from({ length: 30 }, (_, i) => song(400 + i));
+  const f = (id) => {
+    const i = Number(id.slice(1)) - 400;
+    const e = [0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9][(i * 3) % 8];
+    return { bpm: 70 + (i % 10) * 5, bpmConf: 0.8, camelot: ((i * 5) % 12 + 1) + 'A', keyConf: 0.8, energy: e };
+  };
+  const order = planShow(list, f, [], { pinEnds: false }).map((p) => p.track);
+  const e = order.map((t) => f(t.id).energy);
+  assert.ok(e[0] <= 0.45, `calm opener: ${e[0]}`);
+  assert.ok(e[e.length - 1] <= 0.45, `calm closer: ${e[e.length - 1]}`);
+  const jumps = e.slice(1).map((x, i) => Math.abs(x - e[i]));
+  assert.ok(Math.max(...jumps) <= 0.45, `largest jump ${Math.max(...jumps).toFixed(2)}`);
+  assert.ok(jumps.reduce((a, b) => a + b, 0) <= 3.6, `total jump ${jumps.reduce((a, b) => a + b, 0).toFixed(2)}`);
+});
+
+test('curation carries the soothing weights', () => {
+  const c = curation();
+  assert.equal(c.soothe, true);
+  assert.equal(c.relWeight, 0.05);
+  assert.equal(c.band, 0.08);
+});
+
