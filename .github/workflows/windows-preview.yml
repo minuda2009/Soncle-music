@@ -107,7 +107,7 @@ jobs:
         run: |
           gh release create windows-preview Soncle-preview-win-x64.zip --prerelease --target $env:GITHUB_SHA --title "Soncle Preview (Windows, $env:GITHUB_REF_NAME)" --notes "Test build from $env:GITHUB_REF_NAME at $($env:GITHUB_SHA.Substring(0,7)). Unzip Soncle-preview-win-x64.zip and run Soncle.Windows.exe: it installs nothing, keeps its own data and leaves the normal Soncle app and its library untouched. Unsigned, so SmartScreen warns."
       # Installer and updates (Velopack). Every build packs the installer (so it is tested before
-      # merge); only the Windows preview branch publishes it, so a branch under review never reaches
+      # merge); main and the Windows preview branch publish it, so a branch under review never reaches
       # installed apps. The feed is one release, "win-updates": the newest Setup.exe, the update feed
       # (releases.win.json), the full package and a small delta per version.
       - name: Pack the installer and update (Velopack)
@@ -128,7 +128,7 @@ jobs:
           path: Releases/SonclePreview-win-Setup.exe
           if-no-files-found: error
       - name: Publish the installer and update
-        if: github.ref_name == 'openhands/uno-desktop-parity'
+        if: github.ref_name == 'main' || github.ref_name == 'openhands/uno-desktop-parity'
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
