@@ -53,19 +53,23 @@ export function createClock(isPlaying) {
   };
 }
 
-/** Record a MediaStream (the engine's final output) to an Opus/WebM file, pausing with the music. */
 /**
- * Records the show. MP4 (AAC) when the browser can, written as a hybrid MP4 (see mp4.js): to disk
- * as it records when `open` gives a file sink, and finished with the duration and chapters on stop.
- * Falls back to WebM/Opus held in memory. `open(ext)` → { write(bytes), patch(offset, bytes),
- * close() → { path?, blob? } }, or null for memory.
+ * Records the show. MP4 (AAC, or H.264 + AAC with the on-air video) when the browser can, written
+ * as a hybrid MP4 (see mp4.js): to disk as it records when `open` gives a file sink, and finished
+ * with the duration and chapters on stop. Falls back to WebM/Opus held in memory.
+ * `open(ext)` → { write(bytes), patch(offset, bytes), close() → { path?, blob? } }, or null for memory.
  */
-export function createRecorder(stream, { kbps = 256, open = null, slice = 2000 } = {}) {
-  const types = ['audio/mp4;codecs=mp4a.40.2', 'audio/mp4;codecs=opus', 'audio/mp4', 'audio/webm;codecs=opus', 'audio/webm', 'audio/ogg;codecs=opus'];
+export function createRecorder(stream, { kbps = 256, videoKbps = 4000, open = null, slice = 2000 } = {}) {
+  const hasVideo = !!stream.getVideoTracks?.().length;
+  const types = hasVideo
+    ? ['video/mp4;codecs=avc1.42E01E,mp4a.40.2', 'video/mp4;codecs=avc1,mp4a.40.2', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm']
+    : ['audio/mp4;codecs=mp4a.40.2', 'audio/mp4;codecs=opus', 'audio/mp4', 'audio/webm;codecs=opus', 'audio/webm', 'audio/ogg;codecs=opus'];
   const type = types.find((t) => window.MediaRecorder?.isTypeSupported?.(t));
   if (!type) throw new Error('Recording is not supported here');
-  const ext = type.startsWith('audio/mp4') ? 'mp4' : type.includes('ogg') ? 'ogg' : 'webm';
-  const rec = new MediaRecorder(stream, { mimeType: type, audioBitsPerSecond: kbps * 1000 });
+  const ext = type.includes('mp4') ? 'mp4' : type.includes('ogg') ? 'ogg' : 'webm';
+  const opts = { mimeType: type, audioBitsPerSecond: kbps * 1000 };
+  if (hasVideo) opts.videoBitsPerSecond = videoKbps * 1000;
+  const rec = new MediaRecorder(stream, opts);
   const hybrid = ext === 'mp4' ? createHybridMp4() : null;
   let sink = null, chain = Promise.resolve(), failed = null, active = 0, since = 0;
   const mem = () => {
@@ -126,15 +130,44 @@ export function createRecorder(stream, { kbps = 256, open = null, slice = 2000 }
 
 /**
  * The on-air screen: a full-window view to capture in OBS. Background image (yours, or the
- * playlist cover), falling snow, the Vibes of Ceylon mark, the show title, what is playing
- * (song, jingle or the sleep section) and what comes next.
+ * playlist cover), falling snow, the Vibes of Ceylon mark, what is playing (song, jingle or the
+ * sleep section) and what comes next. The show/playlist name is deliberately not shown.
  * `h` is the app's element helper. Returns { el, update(cur, next), progress(now, dur), close() }.
  */
-export function createOnAir(h, { background, title = '', onClose, onPick }) {
+const cleanTitle = (t) => {
+  const raw = String(t?.title || '').trim();
+  if (!t?.vcJingle) return raw;
+  const stripped = raw.replace(/^VC\s+Jingle\s*\d*\s*(?:[-–—:·]\s*)?/i, '').trim();
+  return stripped || raw;
+};
+const metaOf = (t) => {
+  if (!t) return '';
+  const a = t.artists?.[0]?.name || '';
+  const title = cleanTitle(t);
+  return a ? `${title} · ${a}` : title;
+};
+const roleOf = (t) => (t?.vcSleep ? 'Winter sleep' : t?.vcOutro ? 'Outro' : t?.vcJingle ? 'Jingle' : 'Now playing');
+const nextOf = (t) => {
+  if (!t) return '';
+  if (t.vcJingle) return `Jingle · ${cleanTitle(t)}`;
+  if (t.vcSleep) return `Winter sleep · ${cleanTitle(t)}`;
+  return metaOf(t);
+};
+/** What the on-air card says for the current and next queue item. Shared with the canvas recorder. */
+export function onAirLabels(cur, nxt) {
+  return {
+    role: roleOf(cur),
+    title: cleanTitle(cur),
+    artist: cur && !cur.vcJingle && !cur.vcSleep ? (cur.artists?.[0]?.name || '') : '',
+    next: nextOf(nxt),
+    jingle: !!cur?.vcJingle,
+    sleep: !!cur?.vcSleep,
+  };
+}
+
+export function createOnAir(h, { background, onClose, onPick }) {
   const canvas = h('canvas', { class: 'vc-snow' });
-  const station = 'Vibes of Ceylon';
-  const showText = title && title.trim().toLowerCase() !== station.toLowerCase() ? `${station} · ${title.trim()}` : station;
-  const showLine = h('div', { class: 'vc-showline' }, h('span', { class: 'vc-rule' }), h('span', { class: 'vc-show' }, showText));
+  const showLine = h('div', { class: 'vc-showline' }, h('span', { class: 'vc-rule' }), h('span', { class: 'vc-show' }, 'Vibes of Ceylon'));
   const role = h('div', { class: 'vc-role' }, 'Now playing');
   const song = h('div', { class: 'vc-title' });
   const artist = h('div', { class: 'vc-artist' });
@@ -200,38 +233,17 @@ export function createOnAir(h, { background, title = '', onClose, onPick }) {
     node.classList.add('fading');
     setTimeout(() => { node.textContent = text; node.classList.remove('fading'); }, 500);
   };
-  const cleanTitle = (t) => {
-    const raw = String(t?.title || '').trim();
-    if (!t?.vcJingle) return raw;
-    const stripped = raw.replace(/^VC\s+Jingle\s*\d*\s*(?:[-–—:·]\s*)?/i, '').trim();
-    return stripped || raw;
-  };
-  const meta = (t) => {
-    if (!t) return '';
-    const a = t.artists?.[0]?.name || '';
-    const title = cleanTitle(t);
-    return a ? `${title} · ${a}` : title;
-  };
-  const roleOf = (t) => (t?.vcSleep ? 'Winter sleep' : t?.vcOutro ? 'Outro' : t?.vcJingle ? 'Jingle' : 'Now playing');
-  const nextOf = (t) => {
-    if (!t) return '';
-    if (t.vcJingle) return `Jingle · ${cleanTitle(t)}`;
-    if (t.vcSleep) return `Winter sleep · ${cleanTitle(t)}`;
-    return meta(t);
-  };
   return {
     el,
     update(cur, nxt) {
-      const r = roleOf(cur);
-      role.className = 'vc-role' + (cur?.vcJingle ? ' jingle' : cur?.vcSleep ? ' sleep' : '');
-      swap(role, r);
-      swap(song, cleanTitle(cur));
-      const a = cur && !cur.vcJingle && !cur.vcSleep ? (cur.artists?.[0]?.name || '') : '';
-      artist.hidden = !a;
-      swap(artist, a);
-      const n = nextOf(nxt);
-      nextLine.hidden = !n;
-      swap(nextText, n);
+      const l = onAirLabels(cur, nxt);
+      role.className = 'vc-role' + (l.jingle ? ' jingle' : l.sleep ? ' sleep' : '');
+      swap(role, l.role);
+      swap(song, l.title);
+      artist.hidden = !l.artist;
+      swap(artist, l.artist);
+      nextLine.hidden = !l.next;
+      swap(nextText, l.next);
       bar.style.width = '0%';   // the show clock fills it from here
     },
     /** How far through the current item the show is (0..1), for the thin bottom line. */
@@ -256,25 +268,25 @@ export const ONAIR_CSS = `
 .vc-onair .vc-shade{position:absolute;inset:0;background:radial-gradient(ellipse at 50% 38%,transparent 42%,rgba(0,0,0,.5) 100%),radial-gradient(120% 95% at 0% 100%,rgba(0,0,0,.72),transparent 58%),linear-gradient(transparent 72%,rgba(0,0,0,.5))}
 .vc-onair .vc-snow{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
 .vc-onair .vc-top{position:absolute;top:3.2vh;left:3.2vw;right:2.6vw;display:flex;align-items:flex-start;justify-content:space-between;gap:2vw}
-.vc-onair .vc-live{display:flex;align-items:center;gap:.55vw;padding:.55vh .9vw;border-radius:999px;background:rgba(10,14,18,.42);border:1px solid rgba(255,255,255,.14);color:#fff;font:600 max(10px,.62vw)/1 'Nirmala UI','Iskoola Pota',system-ui;letter-spacing:.22em;text-transform:uppercase;text-shadow:0 .05vw .3vw rgba(0,0,0,.6);backdrop-filter:blur(6px)}
-.vc-onair .vc-live-dot{width:.5vw;height:.5vw;min-width:6px;min-height:6px;border-radius:50%;background:#ff5a5f;box-shadow:0 0 .8vw rgba(255,90,95,.8);animation:vclive 1.8s ease-in-out infinite}
+.vc-onair .vc-live{display:flex;align-items:center;gap:.45vw;padding:.45vh .75vw;border-radius:999px;background:rgba(10,14,18,.42);border:1px solid rgba(255,255,255,.14);color:#fff;font:600 max(9px,.56vw)/1 'Nirmala UI','Iskoola Pota',system-ui;letter-spacing:.2em;text-transform:uppercase;text-shadow:0 .05vw .3vw rgba(0,0,0,.6);backdrop-filter:blur(6px)}
+.vc-onair .vc-live-dot{width:.45vw;height:.45vw;min-width:5px;min-height:5px;border-radius:50%;background:#ff5a5f;box-shadow:0 0 .8vw rgba(255,90,95,.8);animation:vclive 1.8s ease-in-out infinite}
 @keyframes vclive{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.45;transform:scale(.82)}}
-.vc-onair .vc-mark{width:max(60px,6.6vw);height:auto;opacity:.9;filter:drop-shadow(0 .08vw .45vw rgba(0,0,0,.6));pointer-events:none;user-select:none}
-.vc-onair .vc-lower{position:absolute;left:3.4vw;right:24vw;bottom:5.4vh;color:#fff;text-shadow:0 .08vw .7vw rgba(0,0,0,.65)}
-.vc-onair .vc-showline{display:flex;align-items:center;gap:.8vw;margin-bottom:1.1vh;min-width:0}
-.vc-onair .vc-rule{display:block;width:max(26px,2.6vw);height:2px;border-radius:2px;background:linear-gradient(90deg,#e8c9a0,rgba(232,201,160,0));box-shadow:0 0 .6vw rgba(232,201,160,.35);flex:none}
-.vc-onair .vc-show{font:600 max(10px,.78vw)/1.2 'Nirmala UI','Iskoola Pota',system-ui;letter-spacing:.2em;text-transform:uppercase;color:#f0dcc0;opacity:.85;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.vc-onair .vc-card{max-width:64vw}
-.vc-onair .vc-role{font:600 max(9px,.62vw)/1 'Nirmala UI','Iskoola Pota',system-ui;letter-spacing:.24em;text-transform:uppercase;color:#e8c9a0;opacity:.9;margin-bottom:.7vh;transition:opacity .5s}
+.vc-onair .vc-mark{width:max(54px,5.8vw);height:auto;opacity:.9;filter:drop-shadow(0 .08vw .45vw rgba(0,0,0,.6));pointer-events:none;user-select:none}
+.vc-onair .vc-lower{position:absolute;left:3vw;right:26vw;bottom:4.8vh;color:#fff;text-shadow:0 .08vw .7vw rgba(0,0,0,.65)}
+.vc-onair .vc-showline{display:flex;align-items:center;gap:.7vw;margin-bottom:.9vh;min-width:0}
+.vc-onair .vc-rule{display:block;width:max(22px,2.2vw);height:2px;border-radius:2px;background:linear-gradient(90deg,#e8c9a0,rgba(232,201,160,0));box-shadow:0 0 .6vw rgba(232,201,160,.35);flex:none}
+.vc-onair .vc-show{font:600 max(9px,.7vw)/1.2 'Nirmala UI','Iskoola Pota',system-ui;letter-spacing:.18em;text-transform:uppercase;color:#f0dcc0;opacity:.85;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.vc-onair .vc-card{max-width:60vw}
+.vc-onair .vc-role{font:600 max(8px,.56vw)/1 'Nirmala UI','Iskoola Pota',system-ui;letter-spacing:.22em;text-transform:uppercase;color:#e8c9a0;opacity:.9;margin-bottom:.6vh;transition:opacity .5s}
 .vc-onair .vc-role.jingle{color:#f3d7a8}
 .vc-onair .vc-role.sleep{color:#b9c9ea}
-.vc-onair .vc-title{font:500 max(24px,2.55vw)/1.12 'Nirmala UI','Iskoola Pota',system-ui;letter-spacing:.005em;text-wrap:balance;transition:opacity .5s}
-.vc-onair .vc-artist{font:400 max(13px,1.05vw)/1.3 'Nirmala UI','Iskoola Pota',system-ui;opacity:.78;margin-top:.5vh;transition:opacity .5s}
+.vc-onair .vc-title{font:500 max(21px,2.15vw)/1.12 'Nirmala UI','Iskoola Pota',system-ui;letter-spacing:.005em;text-wrap:balance;transition:opacity .5s}
+.vc-onair .vc-artist{font:400 max(12px,.92vw)/1.3 'Nirmala UI','Iskoola Pota',system-ui;opacity:.78;margin-top:.45vh;transition:opacity .5s}
 .vc-onair .vc-artist[hidden]{display:none}
-.vc-onair .vc-nextline{display:flex;align-items:baseline;gap:.7vw;margin-top:1.7vh;font:400 max(11px,.84vw)/1.3 'Nirmala UI','Iskoola Pota',system-ui;opacity:.72}
+.vc-onair .vc-nextline{display:flex;align-items:baseline;gap:.6vw;margin-top:1.3vh;font:400 max(10px,.74vw)/1.3 'Nirmala UI','Iskoola Pota',system-ui;opacity:.72}
 .vc-onair .vc-nextline[hidden]{display:none}
 .vc-onair .vc-nextlabel{font-weight:600;letter-spacing:.18em;text-transform:uppercase;font-size:.72em;color:#e8c9a0;opacity:.9}
-.vc-onair .vc-next{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:52vw;transition:opacity .5s}
+.vc-onair .vc-next{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:50vw;transition:opacity .5s}
 .vc-onair .vc-progress{position:absolute;left:0;right:0;bottom:0;height:max(2px,.1vw);background:rgba(255,255,255,.12)}
 .vc-onair .vc-progress i{display:block;height:100%;width:0;background:linear-gradient(90deg,#e8c9a0,#f6e6c8);box-shadow:0 0 .8vw rgba(232,201,160,.45);transition:width .45s linear}
 .vc-onair .vc-hint{position:absolute;bottom:2.2vh;right:3.2vw;color:rgba(255,255,255,.42);font:12px system-ui;opacity:0;transition:opacity .5s;pointer-events:none}

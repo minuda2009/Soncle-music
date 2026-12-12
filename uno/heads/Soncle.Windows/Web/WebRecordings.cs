@@ -14,7 +14,7 @@ namespace Soncle.Windows.Web;
 /// </summary>
 internal sealed class WebRecordings : IDisposable
 {
-    private const long MaxFile = 8L << 30;   // 8 GB: days of 256 kbps audio
+    private const long MaxFile = 16L << 30;   // 16 GB: about ten hours of 1080p video, or days of audio
     private readonly Dictionary<int, FileStream> _open = new();
     private readonly object _gate = new();
     private int _next;

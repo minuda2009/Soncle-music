@@ -7,6 +7,7 @@ import { planShow, parseChosicCsv, matchChosic, createBed, trimSet, sleepTail } 
 import { analyze as feelAnalyze, feelsLike, levelOf, seamJump, median as feelMedian } from './vc/feel.js';
 import { planFromQueue, queueFromPlan, resumeAt, planSummary, seamSeek } from './vc/plan.js';
 import { formatChapters, chapterList, createClock, createRecorder, createOnAir, ONAIR_CSS } from './vc/show.js';
+import { createOnAirCanvas } from './vc/onair-canvas.js';
 import { parseLrc } from './lrc.js';
 import { hexToHsl, themeVars, dominantHue } from './palette.js';
 import { sample as sampleAudio, SR as SAMPLE_RATE } from './flow/sampler.js';
@@ -2425,26 +2426,29 @@ engine.addEventListener('loudness', (e) => {
 //   gapless — albums (and crossfade off): the next song starts on the last one's final sample
 //   mix     — both songs' tempo/key are known and they go well together: your crossfade length
 //             and curve, plus a bass swap in the middle
+//   soothe  — a VC broadcast: a long blend with a bass swap and a soft top-end, so the show flows
+//             as one without two basslines or two sets of cymbals piling up
 //   fade    — the classic crossfade; shortened when two songs would clash
 const albumOf = (x) => x?.album?.id || (x?.album?.name ? x.album.name + '|' + (x.albumArtist || artistNames(x)) : null);
 function transitionPlan(cur, nt) {
-  const xf = S().crossfade || 0;
-  const key = `${cur.qid || cur.id}>${nt.qid || nt.id}|${xf}|${S().xfStyle}|${S().crossfadeGapless}|${S().gapless}`;
+  const vc = !!P.vcQueue;
+  const xf = vc ? Math.max(8, Math.min(12, S().crossfade || 8)) : (S().crossfade || 0);
+  const key = `${cur.qid || cur.id}>${nt.qid || nt.id}|${xf}|${S().xfStyle}|${S().crossfadeGapless}|${S().gapless}|${vc ? 'vc' : ''}`;
   if (P.plan?.key === key && P.plan.at > Date.now() - 20000) return P.plan.v;
   let v;
   const sameAlbum = albumOf(cur) && albumOf(nt) === albumOf(cur);
-  if ((sameAlbum && S().crossfadeGapless !== false) || xf === 0) v = S().gapless === false ? null : { kind: 'gapless' };
+  if ((sameAlbum && S().crossfadeGapless !== false) || (!vc && xf === 0)) v = S().gapless === false ? null : { kind: 'gapless' };
   else {
-    v = { kind: 'fade', dur: xf };
+    v = { kind: vc ? 'soothe' : 'fade', dur: xf };
     const fa = featRanked(cur.id), fb = featRanked(nt.id);
     if (fa && fb && S().flowXf !== false) {
       const tr = transition(cur, fa, nt, fb);
       // clash: a shorter blend, but never a jarring cut (it used to drop to 2.5 s whatever you chose)
-      if (tr.sure > 0.5 && tr.score < 0.45) v.dur = Math.min(xf, Math.max(3, xf * 0.6));
+      if (tr.sure > 0.5 && tr.score < 0.45) v.dur = Math.min(xf, Math.max(vc ? 5 : 3, xf * (vc ? 0.7 : 0.6)));
       // good match: same length as your setting, plus a bass swap so the basslines don't pile up.
       // (A mix used to stretch to 16 beats — up to 14 s when you chose 5 s — with both songs at
       // full volume and unaligned beats. Beat-aligned mixes come with the roadmap's beat-phase work.)
-      else if (S().xfStyle !== 'classic' && tr.sure > 0.5 && tr.score >= 0.6 && fa.bpm > 60) {
+      else if (!vc && S().xfStyle !== 'classic' && tr.sure > 0.5 && tr.score >= 0.6 && fa.bpm > 60) {
         v = { kind: 'mix', dur: xf, bpm: fa.bpm };
       }
     }
@@ -2987,7 +2991,7 @@ setInterval(() => {
     // Smart crossfade: follow the song's loudness so the blend starts when the outro actually fades
     // out (or goes silent) instead of blindly at "duration − crossfade".
     let lvl = null;
-    const xf = plan && plan.kind !== 'gapless' ? plan.dur : 0;
+    const xf = plan && plan.kind !== 'gapless' ? Math.min(plan.dur, Math.max(2, d * 0.5)) : 0;
     if (xf > 0 && smart) {
       lvl = engine.levelDb();
       if (lvl > -60 && t > 5 && d - t > xf + 4) P.lvlAvg = P.lvlAvg == null ? lvl : P.lvlAvg * 0.99 + lvl * 0.01;
@@ -3004,7 +3008,9 @@ setInterval(() => {
       if (!start && lvl != null && P.lvlAvg != null && t > 30 && d - t <= xf + 4) {
         if (lvl < P.lvlAvg - 22) { P.quietMs = (P.quietMs || 0) + 100; if (P.quietMs >= 1200) start = early = true; } else P.quietMs = 0;
       }
-      if (start && d > xf * 2.5 && d - t > 0.4 && !P.xfPending) {
+      // A VC show also blends short jingles; other queues keep the old guard against very short songs.
+      const minLen = P.vcQueue ? 4 : xf * 2.5;
+      if (start && d > minLen && d - t > 0.4 && !P.xfPending) {
         P.xfPending = true;
         const media = early ? Math.min(xf, d - t) : d - t;
         crossfadeInto(n, Math.max(0.8, media / tempo), { auto: true, style: plan.kind }).catch((e) => console.warn('crossfade failed', e)).finally(() => (P.xfPending = false));
@@ -3119,6 +3125,7 @@ function transitionChip(a, b) {
   let ic = 'crossfade', txt;
   if (!plan) txt = 'No crossfade';
   else if (plan.kind === 'gapless') { ic = 'album'; txt = xf ? 'Gapless: same album, straight into the next song' : 'Gapless'; }
+  else if (plan.kind === 'soothe') txt = `VC warm blend · ${Math.round(plan.dur)} s · bass swap + soft top`;
   else if (plan.kind === 'mix') txt = `Smart mix · ${Math.round(plan.dur)} s at ${Math.round(plan.bpm)} BPM, bass swap in the middle`;
   else txt = plan.dur < xf ? `Short fade · ${plan.dur} s: these two would clash` : `Crossfade · ${plan.dur} s`;
   return h('div', { class: 'q-transition', title: 'How this song will flow into the next one (Sound → Transitions)', onclick: () => { closeNowPlaying(); go('equalizer'); } }, icon(ic), h('span', null, txt));
@@ -4480,8 +4487,36 @@ init();
 // ================= VC Broadcast (renderer/vc/broadcast.js) =================
 // A local playlist played as a Vibes of Ceylon show: Flow-arranged songs, jingles every few songs from
 // the local playlist named "…Jingles…", and an ambience bed from the one named "…Ambience/Fireplace/Bed…".
-const VC = { active: null, bed: null, chosic: new Map(), replanT: null, tick: null, show: null };
+const VC = { active: null, bed: null, chosic: new Map(), replanT: null, tick: null, show: null, prevEq: null, eqShow: null };
 const VC_OUTRO = /\b(outro|sign ?off|good ?night|closing)\b/i;
+// A VC show uses the warm broadcast EQ by default. The user's own EQ is put back when the show ends
+// (unless they changed it during the show), and a quick show-to-show switch keeps the original.
+const VC_EQ = 'VC (Warm vocal)';
+const vcEqPreset = () => ({ enabled: true, preset: VC_EQ, preamp: PRESET_PREAMP[VC_EQ] || 0, gains: EQ_PRESETS[VC_EQ].slice() });
+const isVcEq = (eq) => !!eq?.enabled && eq.preset === VC_EQ && eq.preamp === (PRESET_PREAMP[VC_EQ] || 0) && JSON.stringify(eq.gains) === JSON.stringify(EQ_PRESETS[VC_EQ]);
+function vcUseEq() {
+  const cur = S().eq;
+  if (!isVcEq(cur)) VC.prevEq = structuredClone(cur);
+  else if (!VC.prevEq) VC.prevEq = structuredClone(cur);
+  DB.settings.eq = vcEqPreset();
+  engine.setEq(DB.settings.eq);
+  persist('settings');
+  updateExtraButtons();
+  VC.eqShow = VC.show;
+  if (!isVcEq(cur)) toast('VC Warm EQ on for the show');
+}
+function vcRestoreEq(sh, announce = false) {
+  if (VC.eqShow !== sh) return;   // a newer show took over before this one finished saving
+  VC.eqShow = null;
+  const prev = VC.prevEq;
+  VC.prevEq = null;
+  if (!prev || !isVcEq(S().eq)) return;   // changed during the show: keep the user's choice
+  DB.settings.eq = prev;
+  engine.setEq(prev);
+  persist('settings');
+  updateExtraButtons();
+  if (announce) toast('Your previous EQ is back');
+}
 const vcFeat = (id) => VC.chosic.get(id) || featRanked(id);
 const vcList = (re) => DB.playlists.find((p) => re.test(p.name))?.tracks || [];
 async function startBroadcast(it) {
@@ -4656,7 +4691,7 @@ function vcShowStart() {
   const clock = createClock(() => !engine.paused);
   clock.start();
   const time = h('span', { class: 'vc-time' }, '0:00');
-  const recBtn = h('button', { class: 'text-btn', onclick: () => vcRecordToggle() }, 'Record');
+  const recBtn = h('button', { class: 'text-btn', title: 'Record the on-air screen and the final mix (right-click for audio only)', onclick: () => vcRecordToggle('video'), oncontextmenu: (e) => vcRecordMenu(e) }, 'Record');
   const rehearse = !!VC.active?.rehearse;
   const bar = rehearse
     ? h('div', { class: 'vc-bar rehearse' },
@@ -4679,12 +4714,14 @@ function vcShowStart() {
   api.showActive?.(true).catch(() => {});
   document.body.classList.toggle('vc-live', !rehearse);
   if (!rehearse) api.broadcastMode?.(true).then((r) => r?.processes && console.info(`vc: broadcast mode, ${r.processes} processes at high priority`)).catch((e) => console.warn('vc: broadcast mode', e.message));
-  VC.show = { clock, log: [], rec: null, onair: null, bar, time, recBtn, timer: null, ending: false, doneAt: 0, warned: false, ticks: 0 };
+  VC.show = { clock, log: [], rec: null, recOnAir: null, recMode: 'video', onair: null, bar, time, recBtn, timer: null, ending: false, doneAt: 0, warned: false, ticks: 0 };
   const sh = VC.show;
+  vcUseEq();
   sh.timer = setInterval(() => {
     if (VC.show !== sh) return;
     time.textContent = formatTime(sh.clock.now);
     sh.onair?.progress?.(engine.currentTime || 0, engine.duration || 0);
+    sh.recOnAir?.progress(engine.currentTime || 0, engine.duration || 0);
     if (VC.active?.rehearse && VC.active.planId && ++sh.ticks % 30 === 0 && !engine.paused) vcSavePlan(true);   // where you are, every 15 s
     if (sh.rec) {
       if (engine.paused) sh.rec.pause(); else sh.rec.resume();
@@ -4707,6 +4744,7 @@ function vcShowTrack(t) {
   const sh = VC.show; if (!sh || !t) return;
   sh.log.push({ at: sh.clock.now, title: t.title || '', artist: t.artists?.[0]?.name || '', kind: t.vcJingle ? 'jingle' : t.vcSleep ? 'sleep' : 'song' });
   sh.onair?.update(t, P.queue[P.idx + 1]);
+  sh.recOnAir?.update(t, P.queue[P.idx + 1]);
 }
 // On-air background: your own picture (kept between restarts) or the cover art. Change it any time
 // from the broadcast bar's Background button or by right-clicking the on-air screen.
@@ -4754,6 +4792,7 @@ async function vcChangeBackground() {
   const url = await vcPickBackground();
   if (url == null) return;
   VC.show?.onair?.setBackground(url);
+  VC.show?.recOnAir?.setBackground(url);
   toast('Background changed');
 }
 async function vcOnAir() {
@@ -4762,26 +4801,51 @@ async function vcOnAir() {
   let bg = await vcBgUrl();
   if (bg === null && VC.bgAsked !== true) { VC.bgAsked = true; bg = await vcPickBackground(); }
   if (VC.show !== sh || sh.onair) return;
-  sh.onair = createOnAir(h, { background: bg || vcCover(), title: VC.active?.title || '', onPick: () => vcChangeBackground(), onClose: () => { if (VC.show === sh) sh.onair = null; } });
+  sh.onair = createOnAir(h, { background: bg || vcCover(), onPick: () => vcChangeBackground(), onClose: () => { if (VC.show === sh) sh.onair = null; } });
   sh.onair.update(P.current, P.queue[P.idx + 1]);
   sh.onair.progress(engine.currentTime || 0, engine.duration || 0);
   toast('On-air screen: capture this window in OBS. Right-click to change the background, Esc to leave.');
 }
-async function vcRecordToggle() {
+function vcRecordMenu(e) {
+  e?.preventDefault();
+  const sh = VC.show; if (!sh) return;
+  if (sh.rec) return vcSaveRecording();
+  showMenu(e, { title: 'Record the show', sub: 'The final mix, after the limiter' }, [
+    { icon: 'play', label: 'Video + audio (on-air)', fn: () => vcRecordToggle('video') },
+    { icon: 'audioFile', label: 'Audio only', fn: () => vcRecordToggle('audio') },
+  ]);
+}
+async function vcRecordToggle(mode = 'video') {
   const sh = VC.show; if (!sh) return;
   if (sh.rec) return vcSaveRecording();
   try {
-    const stream = engine.outputStream();
-    if (!stream) throw new Error('Start playing first');
-    sh.rec = createRecorder(stream, { kbps: 256, open: vcRecSink });
+    const audio = engine.outputStream();
+    if (!audio) throw new Error('Start playing first');
+    let stream = audio;
+    if (mode === 'video') {
+      const bg = await vcBgUrl();
+      sh.recOnAir = createOnAirCanvas({ background: bg || vcCover() });
+      sh.recOnAir.update(P.current, P.queue[P.idx + 1]);
+      sh.recOnAir.progress(engine.currentTime || 0, engine.duration || 0);
+      sh.recOnAir.start();
+      const video = sh.recOnAir.stream(30);
+      stream = new window.MediaStream([...video.getVideoTracks(), ...audio.getAudioTracks()]);
+    }
+    sh.recMode = mode;
+    sh.rec = createRecorder(stream, { kbps: 256, open: vcRecSink, videoKbps: 4000 });
     sh.rec.start();
     sh.recAt = sh.clock.now;
     sh.recTitle = VC.active?.title || '';   // the show may be cleared before the recording is finished
     sh.recBtn.textContent = 'Stop recording';
     sh.bar.querySelector('.rec-dot').hidden = false;
     const where = api.recOpen && !api.mobile ? ' It writes to Videos\\Soncle Broadcasts as it records.' : '';
-    toast('Recording the show (the final mix, after the limiter). Keep Soncle\'s volume at 100%.' + where);
-  } catch (e) { sh.rec = null; toast('Could not record: ' + e.message); }
+    const what = mode === 'video' ? 'Recording the on-air screen and the final mix' : 'Recording the final mix (audio only)';
+    toast(`${what}. Keep Soncle's volume at 100%.${where}`);
+  } catch (e) {
+    sh.rec = null;
+    sh.recOnAir?.destroy(); sh.recOnAir = null;
+    toast('Could not record: ' + e.message);
+  }
 }
 // Windows app: the recording goes straight to Videos\Soncle Broadcasts as it records (hybrid MP4),
 // so a crash keeps everything up to the last two seconds. Elsewhere it is held in memory.
@@ -4825,6 +4889,7 @@ async function vcSaveRecording(sh = VC.show) {
       toast(`Saved ${name} (${(res.size / 1048576).toFixed(0)} MB) and its chapters`);
     }
   } catch (e) { toast('The recording could not be finished: ' + e.message); }
+  finally { sh.recOnAir?.destroy(); sh.recOnAir = null; }
 }
 const vcFileName = (ext, title = VC.active?.title) => `VC ${(title || 'broadcast').replace(/[^\p{L}\p{N} _-]+/gu, '').trim()} ${new Date().toISOString().slice(0, 10)}.${ext}`;
 function saveBlob(blob, name) {
@@ -4862,6 +4927,7 @@ async function vcShowEnd(finish) {
     else if (sh.log.length) { navigator.clipboard?.writeText(formatChapters(sh.log)).catch(() => {}); toast('Show ended. Chapters are in the clipboard.'); }
   }
   if (sh.rec) await vcSaveRecording(sh);   // a recording is never thrown away, even when the show is left
+  vcRestoreEq(sh, finish);
 }
 
 // ---------- VC Broadcast plans (renderer/vc/plan.js): rehearse over a few days, then go live ----------
@@ -4908,7 +4974,7 @@ async function vcStartPlan(pl, { live }) {
 // a little before the crossfade into the next song, to hear how the two meet
 function vcHearSeam() {
   if (!engine.duration) return;
-  engine.seek(seamSeek(engine.duration, S().crossfade || 0));
+  engine.seek(seamSeek(engine.duration, Math.max(8, Math.min(12, S().crossfade || 8))));
   if (engine.paused) togglePlay();
 }
 async function vcGoLive() {
@@ -5082,7 +5148,7 @@ VIEWS.vcplan = (ctx, { id }) => {
     const { live, items } = vcPlanItems(pl);
     if (!live || !VC.active?.rehearse) return toast('Start rehearsing this plan first (button at the top)');
     const t = items[i]; const d = t.duration || 0;
-    playAt(i, { startAt: seamSeek(d, S().crossfade || 0) });
+    playAt(i, { startAt: seamSeek(d, Math.max(8, Math.min(12, S().crossfade || 8))) });
   };
   const draw = () => {
     const { live, items } = vcPlanItems(pl);

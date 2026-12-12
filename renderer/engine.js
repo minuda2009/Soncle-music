@@ -24,8 +24,9 @@ export const EQ_PRESETS = {
   'Late night': [-3, -2, 0, 1, 2, 2, 1, 0, -2, -4],
   // Focus: warm and steady — a little low-end body, softened presence/sibilance so music sits behind your thoughts
   Focus: [1.5, 1.5, 1, 0, -0.5, -1, -2, -2.5, -2, -1.5],
-  // From the user's 6-band curve (60/150/400/1k/2.4k/15k), smoothed and mapped to 10 bands
-  'VC (Warm vocal)': [3.5, 4.0, 4.6, 2.9, 1.6, 2.8, 0.6, 0.3, 0.8, 1.2],
+  // VC (Warm vocal): warm body without the 125–250 Hz mud, a gentle presence lift, soft top.
+  // Broadcast default: applied automatically when a VC show starts (renderer/app.js).
+  'VC (Warm vocal)': [3.0, 3.6, 3.0, 1.2, -0.6, 0.6, 1.8, 1.0, 0.2, -0.6],
   // device-type starting points
   Earbuds: [3, 2.5, 1, 0, -0.5, 0, 1, 2, 2.5, 2],
   Headphones: [2, 1.5, 0.5, 0, -0.5, 0, 0.5, 1.5, 1, 0.5],
@@ -34,7 +35,7 @@ export const EQ_PRESETS = {
   Car: [4, 3, 1, -1, -1, 0, 1, 2, 3, 2],
   'TV / HDMI': [1, 1, 0, 0, 1, 2, 2, 1, 0, 0]
 };
-export const PRESET_PREAMP = { 'VC (Warm vocal)': -3, 'Bass boost': -3, Rock: -2, Electronic: -2, Loudness: -2, Car: -2, 'Hip-hop': -2 };
+export const PRESET_PREAMP = { 'VC (Warm vocal)': -3.6, 'Bass boost': -3, Rock: -2, Electronic: -2, Loudness: -2, Car: -2, 'Hip-hop': -2 };
 // Convert an arbitrary band spec [[hz, dB], ...] to our 10 bands (linear in log-frequency)
 export function specToBands(spec) {
   const pts = [...spec].sort((a, b) => a[0] - b[0]);
@@ -113,7 +114,7 @@ export class Engine extends EventTarget {
     const el = new Audio();
     el.crossOrigin = 'anonymous';
     el.preload = 'auto';
-    const d = { i, el, track: null, src: null, norm: null, bass: null, fade: null, analyser: null, meter: null, token: 0, lufs: null, measured: null };
+    const d = { i, el, track: null, src: null, norm: null, bass: null, air: null, fade: null, analyser: null, meter: null, token: 0, lufs: null, measured: null };
     const fwd = (type) => el.addEventListener(type, (ev) => {
       if (this.decks[this.a] !== d) return;
       this.dispatchEvent(new CustomEvent(type, { detail: { deck: d, error: el.error } }));
@@ -175,10 +176,11 @@ export class Engine extends EventTarget {
       d.src = ctx.createMediaElementSource(d.el);
       d.norm = ctx.createGain();
       d.bass = ctx.createBiquadFilter(); d.bass.type = 'lowshelf'; d.bass.frequency.value = 180; d.bass.gain.value = 0;
+      d.air = ctx.createBiquadFilter(); d.air.type = 'highshelf'; d.air.frequency.value = 3000; d.air.gain.value = 0;
       d.fade = ctx.createGain();
       d.analyser = ctx.createAnalyser();
       d.analyser.fftSize = 1024;
-      d.src.connect(d.norm).connect(d.bass).connect(d.fade).connect(this.pre);
+      d.src.connect(d.norm).connect(d.bass).connect(d.air).connect(d.fade).connect(this.pre);
       // Mirror the signal into the analyser without routing the audible output
       // through it (an AnalyserNode with no downstream sink can mute the graph).
       d.norm.connect(d.analyser);
@@ -440,10 +442,12 @@ export class Engine extends EventTarget {
     this.#applyNorm(d);
     this.#applyRate(d);
     this.#resetBass(d);
+    this.#resetAir(d);
     d.el.src = src;
     d.el.playbackRate = this.opts.tempo;
   }
   #resetBass(d) { if (d.bass) { d.bass.gain.cancelScheduledValues(this.ctx.currentTime); d.bass.gain.setValueAtTime(0, this.ctx.currentTime); } }
+  #resetAir(d) { if (d.air) { d.air.gain.cancelScheduledValues(this.ctx.currentTime); d.air.gain.setValueAtTime(0, this.ctx.currentTime); } }
 
   async load(track, { src, lufs, loudness, startAt = 0, autoplay = true } = {}) {
     this.ensureGraph();
@@ -577,27 +581,41 @@ export class Engine extends EventTarget {
    *               cut and the basslines trade places in the middle, so two basslines never pile up.
    *               (It used to hold both songs at full volume for a third of the blend: +3 dB louder,
    *               +6 dB on coinciding kicks, and unaligned beats flammed. Beat alignment comes first.)
+   * style 'soothe': VC Broadcast's longer blend: the smooth curve, a slower bass swap, and a gentle
+   *               top-end shelf that closes on the old song and opens on the new one, so vocals and
+   *               cymbals don't pile up either. The bass swap still keeps the low end from going muddy.
    */
   async crossfadeTo(track, { src, lufs, loudness, duration = 5, style = 'fade' }) {
     const { from, to } = await this.#startOther(track, { src, lufs, loudness });
     const t = this.ctx.currentTime;
     const n = 64, inC = new Float32Array(n), outC = new Float32Array(n);
     const startOut = from.fade.gain.value;
+    const curve = style === 'soothe' ? 'smooth' : this.opts.xfCurve;
     for (let i = 0; i < n; i++) {
-      const [a, b] = xfGains(this.opts.xfCurve, i / (n - 1));
+      const [a, b] = xfGains(curve, i / (n - 1));
       inC[i] = a;
       outC[i] = b * startOut;
     }
     from.fade.gain.cancelScheduledValues(t);
     from.fade.gain.setValueCurveAtTime(outC, t, duration);
     to.fade.gain.setValueCurveAtTime(inC, t, duration);
-    if (style === 'mix') {
-      const CUT = -26, swapAt = t + duration * 0.5, swap = Math.min(0.5, duration * 0.08);
+    if (style === 'mix' || style === 'soothe') {
+      const CUT = -26, swapAt = t + duration * 0.5;
+      const swap = style === 'soothe' ? Math.min(1.6, duration * 0.16) : Math.min(0.5, duration * 0.08);
       to.bass.gain.setValueAtTime(CUT, t);
       to.bass.gain.setValueAtTime(CUT, swapAt);
       to.bass.gain.linearRampToValueAtTime(0, swapAt + swap);
       from.bass.gain.setValueAtTime(0, swapAt);
       from.bass.gain.linearRampToValueAtTime(CUT, swapAt + swap);
+    }
+    if (style === 'soothe') {
+      // Soften the outgoing top over most of the blend and let the incoming top open early.
+      from.air.gain.cancelScheduledValues(t);
+      from.air.gain.setValueAtTime(from.air.gain.value, t);
+      from.air.gain.linearRampToValueAtTime(-10, t + duration * 0.7);
+      to.air.gain.cancelScheduledValues(t);
+      to.air.gain.setValueAtTime(-4, t);
+      to.air.gain.linearRampToValueAtTime(0, t + duration * 0.5);
     }
     this.#handOver(from, to, duration);
   }
