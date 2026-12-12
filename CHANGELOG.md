@@ -6,11 +6,6 @@
   video with the final mix into one Hybrid MP4 (H.264/AAC where the browser supports it; otherwise
   the browser's MP4 codec, with WebM as the last resort). Right-click Record for an audio-only file;
   no separate audio file is made unless you ask for it.
-- **Every song is measured before the show is arranged.** A VC broadcast now waits for the full
-  pool, its jingles and the sleep section it will use; a saved plan waits for all of its items.
-  Analysis runs back-to-back while preparing (not in idle time), so the order is based on complete
-  tempo/key/energy data. A new broadcast can still be started early with **Start anyway**, and its
-  order improves as the rest are measured.
 - **Record is now one click for the whole show.** Clicking Record restarts the show at the top,
   resets the show clock and chapter log, and starts recording; it finalizes by itself when the last
   item ends. No Stop click is needed.
