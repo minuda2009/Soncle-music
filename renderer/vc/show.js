@@ -165,7 +165,7 @@ export function onAirLabels(cur, nxt) {
   };
 }
 
-export function createOnAir(h, { background, onClose, onPick }) {
+export function createOnAir(h, { background, live = true, onClose, onPick }) {
   const canvas = h('canvas', { class: 'vc-snow' });
   const showLine = h('div', { class: 'vc-showline' }, h('span', { class: 'vc-rule' }), h('span', { class: 'vc-show' }, 'Vibes of Ceylon'));
   const role = h('div', { class: 'vc-role' }, 'Now playing');
@@ -182,7 +182,7 @@ export function createOnAir(h, { background, onClose, onPick }) {
     h('div', { class: 'vc-shade' }),
     canvas,
     h('div', { class: 'vc-top' },
-      h('div', { class: 'vc-live' }, h('span', { class: 'vc-live-dot' }), h('span', null, 'Live')),
+      h('div', { class: 'vc-live' + (live ? '' : ' rehearsal') }, h('span', { class: 'vc-live-dot' }), h('span', null, live ? 'Live' : 'Rehearsal')),
       h('img', { class: 'vc-mark', src: new URL('./vc-logo.png', import.meta.url).href, alt: '' })),
     h('div', { class: 'vc-lower' },
       showLine,
@@ -270,6 +270,7 @@ export const ONAIR_CSS = `
 .vc-onair .vc-top{position:absolute;top:3.2vh;left:3.2vw;right:2.6vw;display:flex;align-items:flex-start;justify-content:space-between;gap:2vw}
 .vc-onair .vc-live{display:flex;align-items:center;gap:.45vw;padding:.45vh .75vw;border-radius:999px;background:rgba(10,14,18,.42);border:1px solid rgba(255,255,255,.14);color:#fff;font:600 max(9px,.56vw)/1 'Nirmala UI','Iskoola Pota',system-ui;letter-spacing:.2em;text-transform:uppercase;text-shadow:0 .05vw .3vw rgba(0,0,0,.6);backdrop-filter:blur(6px)}
 .vc-onair .vc-live-dot{width:.45vw;height:.45vw;min-width:5px;min-height:5px;border-radius:50%;background:#ff5a5f;box-shadow:0 0 .8vw rgba(255,90,95,.8);animation:vclive 1.8s ease-in-out infinite}
+.vc-onair .vc-live.rehearsal .vc-live-dot{background:#e8c9a0;box-shadow:0 0 .8vw rgba(232,201,160,.7)}
 @keyframes vclive{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.45;transform:scale(.82)}}
 .vc-onair .vc-mark{width:max(54px,5.8vw);height:auto;opacity:.9;filter:drop-shadow(0 .08vw .45vw rgba(0,0,0,.6));pointer-events:none;user-select:none}
 .vc-onair .vc-lower{position:absolute;left:3vw;right:26vw;bottom:4.8vh;color:#fff;text-shadow:0 .08vw .7vw rgba(0,0,0,.65)}
@@ -298,5 +299,11 @@ export const ONAIR_CSS = `
 body.vc-live #pbShuffle,body.vc-live #pbPrev,body.vc-live #pbPlay,body.vc-live #pbNext,body.vc-live #pbRepeat,body.vc-live #pbSeek,body.vc-live #npShuffle,body.vc-live #npPrev,body.vc-live #npPlay,body.vc-live #npNext,body.vc-live #npRepeat,body.vc-live #npSeek{opacity:.35;pointer-events:none}
 .vc-bar .vc-tag{padding:2px 8px;border-radius:10px;font-size:11px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;background:rgba(255,255,255,.1)}
 .vc-bar .vc-tag.live{background:#e5484d;color:#fff}
+.vc-bar .vc-tag.warm{display:flex;align-items:center;gap:4px;background:rgba(232,201,160,.18);color:#f0dcc0;border:0;cursor:pointer;font:inherit;font-size:11px;font-weight:600;letter-spacing:.03em;text-transform:uppercase;padding:2px 8px;border-radius:10px}
+.vc-bar .vc-tag.warm svg{width:14px;height:14px}
+.vc-bar .vc-more{padding:2px 4px;opacity:.7}
+.vc-bar .vc-more:hover{opacity:1}
+.vc-bar .vc-more svg{width:16px;height:16px}
+.vc-bar .vc-sep{width:1px;height:18px;background:rgba(255,255,255,.12);margin:0 2px}
 .vc-bar .vc-time{min-width:58px;text-align:right;font-variant-numeric:tabular-nums;opacity:.8}
 `;

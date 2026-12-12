@@ -58,11 +58,12 @@ const roundRect = (ctx, x, y, w, h, r) => {
  *   progress(now: number, dur: number): void, setBackground(url: string): Promise<void>,
  *   start(): void, stream(fps?: number): MediaStream, destroy(): void }}
  */
-export function createOnAirCanvas({ background, width = ONAIR_W, height = ONAIR_H } = {}) {
+export function createOnAirCanvas({ background, live = true, width = ONAIR_W, height = ONAIR_H } = {}) {
   const canvas = Object.assign(document.createElement('canvas'), { width, height });
   const ctx = canvas.getContext('2d');
   const u = width / ONAIR_W;
   let labels = onAirLabels(null, null);
+  let isLive = live;
   let progress = 0;
   let bgImg = null, bgObj = null, logo = null;
   let raf = 0, started = false, lastPaint = 0, snowAt = 0, t0 = 0;
@@ -153,13 +154,14 @@ export function createOnAirCanvas({ background, width = ONAIR_W, height = ONAIR_
   };
 
   const drawLive = () => {
+    const label = isLive ? 'LIVE' : 'REHEARSAL';
     const size = Math.max(9 * u, width * 0.0056);
     const padX = width * 0.0075, padY = height * 0.0045;
     const gap = width * 0.0045, dot = Math.max(5 * u, width * 0.0045);
     const font = `600 ${size}px ${FONT}`;
     ctx.font = font;
     ctx.letterSpacing = `${size * 0.2}px`;
-    const tw = ctx.measureText('LIVE').width;
+    const tw = ctx.measureText(label).width;
     const h = Math.max(dot, size) + padY * 2;
     const w = padX * 2 + dot + gap + tw;
     const x = width * 0.032, y = height * 0.032;
@@ -170,16 +172,16 @@ export function createOnAirCanvas({ background, width = ONAIR_W, height = ONAIR_
     ctx.strokeStyle = 'rgba(255,255,255,0.14)';
     ctx.lineWidth = 1 * u;
     ctx.stroke();
-    ctx.shadowColor = 'rgba(255,90,95,0.8)';
+    ctx.shadowColor = isLive ? 'rgba(255,90,95,0.8)' : 'rgba(232,201,160,0.7)';
     ctx.shadowBlur = 14 * u;
-    ctx.fillStyle = '#ff5a5f';
+    ctx.fillStyle = isLive ? '#ff5a5f' : '#e8c9a0';
     ctx.beginPath();
     ctx.arc(x + padX + dot / 2, y + h / 2, dot / 2, 0, Math.PI * 2);
     ctx.fill();
     ctx.shadowColor = 'transparent';
     ctx.fillStyle = '#fff';
     ctx.textBaseline = 'middle';
-    ctx.fillText('LIVE', x + padX + dot + gap, y + h / 2 + 0.5 * u);
+    ctx.fillText(label, x + padX + dot + gap, y + h / 2 + 0.5 * u);
     ctx.restore();
   };
 
