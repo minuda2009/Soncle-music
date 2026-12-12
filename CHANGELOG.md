@@ -1,9 +1,22 @@
 # Changelog
 
+## Unreleased: VC Broadcast — warmer sound, smoother blends, a calmer on-air card
+
+- **VC Warm is the show's default EQ, and the curve is refined.** Less 125–250 Hz mud, a gentle
+  2 kHz presence lift and a soft top, with the preamp lowered to leave headroom. The show applies it
+  automatically; your own EQ is put back when the show ends (or kept if you changed it during the
+  show).
+- **Songs flow into each other.** A VC broadcast now uses an 8–12 s warm blend: the smooth volume
+  curve, a slower bass swap and a gentle top-end shelf on the outgoing song, so basslines and
+  cymbals don't pile up. Short jingles get the same treatment, clamped to their length.
+- **The on-air lower third is smaller and no longer shows the playlist name.** It keeps the station
+  lockup, the role (song/jingle/winter sleep/outro), the title, artist and next item, and the thin
+  progress line.
+
 ## Unreleased: VC Broadcast — a calmer on-air screen
 
 - **The captured screen now names what is playing.** A gold-accented lower third shows
-  "Vibes of Ceylon · <show>", says whether a song, jingle or the winter sleep section is playing,
+  "Vibes of Ceylon", says whether a song, jingle or the winter sleep section is playing,
   and keeps the next item quiet underneath. Jingle titles lose the technical "VC Jingle 01" prefix.
 - **Live badge, progress line and a stronger lower-left scrim.** The screen is easier to read on any
   cover or picture, and a thin gold line shows how far through the current item the show is.
