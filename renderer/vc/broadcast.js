@@ -14,7 +14,7 @@ const isOpener = (t) => /\b(intro|opener|open)\b/i.test(t.title || '');
 // one energy shape for the whole set, the theme's core songs gathered at the emotional peak,
 // eras kept together, live takes away from crossfades.
 export const ARCS = {
-  soft: (x) => 0.36 + 0.26 * Math.exp(-((x - 0.62) ** 2) / 0.06) - 0.08 * x,   // gentle open → warm peak ~60–65 % → settle
+  soft: (x) => 0.34 + 0.22 * Math.exp(-((x - 0.58) ** 2) / 0.09) - 0.07 * x,   // calm open → gentle peak ~60 % → settle low
   descent: (x) => 0.55 - 0.3 * x,                                                // sleep / late night: only ever winds down
   plateau: () => 0.42,                                                           // study / work: a narrow steady band
 };
@@ -22,7 +22,7 @@ export const CHRISTMAS = /naththal|nattal|christmas|xmas|carol|bethlehem|mariyan
 export function curation(o = {}) {
   const arc = typeof o.arc === 'function' ? o.arc : ARCS[o.arc ?? 'soft'];
   const themes = (o.themes ?? [{ re: CHRISTMAS, at: 0.5, spread: 0.12 }]).map((t) => ({ match: (x) => t.re.test(`${x.title || ''} ${x.album?.name || ''}`), at: t.at, spread: t.spread, pull: t.pull }));
-  return { arc, themes, eraOf: (t) => t.year || 0, avoidLive: true, ...(o.seam ? { seam: o.seam } : {}) };
+  return { arc, themes, eraOf: (t) => t.year || 0, avoidLive: true, soothe: true, relWeight: 0.05, band: 0.08, ...(o.seam ? { seam: o.seam } : {}) };
 }
 
 /**
@@ -45,12 +45,31 @@ export function planShow(songs, feat, jingles = [], o = {}) {
       order = [first, ...planFlow(first, songs.slice(1), feat, { lookahead: true, ...cur }).map((x) => x.track)];
       if (o.curate !== false) order = refineSet(order, feat, { ...cur, pinLast: false });
     } else if (o.pinEnds === false) {
-      // nothing pinned: open with the song that best fits the start of the arc, let the polish pick the rest
-      const start = cur.arc ? cur.arc(0) : 0.4;
-      const fit = (t) => { const e = feat(t.id)?.energy; return e == null ? 9 : Math.abs(e - start); };
-      const first = songs.reduce((a, b) => (fit(b) < fit(a) ? b : a), songs[0]);
-      order = [first, ...planFlow(first, songs.filter((t) => t !== first), feat, { lookahead: true, ...cur }).map((x) => x.track)];
-      if (o.curate !== false) order = refineSet(order, feat, { ...cur, pinFirst: false, pinLast: false });
+      // Nothing pinned: open on the calmest fit for the start of the arc, close on the calmest fit for
+      // the end, and let the polish arrange everything between them. Try both the greedy flow and an
+      // energy-sorted starting order; the polish keeps whichever ends up smoother.
+      const start = cur.arc ? cur.arc(0) : 0.4, end = cur.arc ? cur.arc(1) : 0.4;
+      const fit = (t, target) => { const e = feat(t.id)?.energy; return e == null ? 9 : Math.abs(e - target); };
+      const first = songs.reduce((a, b) => (fit(b, start) < fit(a, start) ? b : a), songs[0]);
+      const planned = [first, ...planFlow(first, songs.filter((t) => t !== first), feat, { lookahead: true, ...cur }).map((x) => x.track)];
+      if (o.curate !== false) {
+        const last = planned.slice(1).reduce((a, b) => (fit(b, end) < fit(a, end) ? b : a), planned[planned.length - 1]);
+        const middle = planned.slice(1).filter((t) => t !== last);
+        const polish = (mid) => refineSet([first, ...mid, last], feat, { ...cur, pinFirst: true, pinLast: true });
+        let best = polish(middle);
+        if (cur.arc && middle.length > 2) {
+          const target = (t) => {
+            const e = feat(t.id)?.energy;
+            if (e == null) return 0.5;
+            let bx = 0, bd = 9;
+            for (let x = 0; x <= 1.0001; x += 0.02) { const d = Math.abs(cur.arc(x) - e); if (d < bd) { bd = d; bx = x; } }
+            return bx;
+          };
+          const arcOrder = polish(middle.slice().sort((a, b) => target(a) - target(b)));
+          if ((arcOrder.cost ?? Infinity) < (best.cost ?? Infinity)) best = arcOrder;
+        }
+        order = best;
+      } else order = planned;
     } else {
       const first = songs[0], last = songs[songs.length - 1];
       order = [first, ...planFlow(first, songs.slice(1, -1), feat, { lookahead: true, ...cur }).map((x) => x.track), last];
@@ -68,8 +87,15 @@ export function planShow(songs, feat, jingles = [], o = {}) {
   // seams: k = between order[k] and order[k+1]
   const seamCost = (k) => {
     const a = order[k], b = order[k + 1];
-    const tr = transition(a, feat(a.id), b, feat(b.id));
-    return tr.score * (0.5 + 0.5 * tr.sure);     // low = rough handover = a jingle helps most here
+    const fa = feat(a.id), fb = feat(b.id);
+    const tr = transition(a, fa, b, fb);
+    let c = tr.score * (0.5 + 0.5 * tr.sure);     // low = rough handover = a jingle helps most here
+    if (o.seam) c -= (o.seam(a, b) ?? 0) * 0.25;  // a jarring loudness join benefits from a bridge
+    if (o.soothe) {
+      const rise = (fb?.energy ?? 0.5) - (fa?.energy ?? 0.5);
+      if (rise > 0) c -= rise * 0.25;             // a rising seam is a good place for a jingle
+    }
+    return c;
   };
   const slots = new Set();
   let since = o.since || 0;    // songs already played since the last jingle, before order[0]

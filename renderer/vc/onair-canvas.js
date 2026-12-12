@@ -210,10 +210,13 @@ export function createOnAirCanvas({ background, live = true, width = ONAIR_W, he
     const showH = showSize * 1.2, roleH = roleSize, titleLH = titleSize * 1.12;
     const artistH = artistSize * 1.3, nextH = nextSize * 1.3;
     const showBottom = 9.7 * u, roleBottom = 6.5 * u, artistTop = 4.9 * u, nextTop = 14 * u;
-    const titleLines = wrapLines(ctx, labels.title, `500 ${titleSize}px ${FONT}`, maxW, 2);
-    const titleH = Math.max(1, titleLines.length) * titleLH;
+    const hasRole = !!labels.role, hasTitle = !!labels.title;
+    const titleLines = hasTitle ? wrapLines(ctx, labels.title, `500 ${titleSize}px ${FONT}`, maxW, 2) : [];
+    const titleH = titleLines.length * titleLH;
     const hasArtist = !!labels.artist, hasNext = !!labels.next;
-    let blockH = showH + showBottom + roleH + roleBottom + titleH;
+    let blockH = showH + showBottom;
+    if (hasRole) blockH += roleH + roleBottom;
+    if (hasTitle) blockH += titleH;
     if (hasArtist) blockH += artistTop + artistH;
     if (hasNext) blockH += nextTop + nextH;
     let y = bottom - blockH;
@@ -230,14 +233,18 @@ export function createOnAirCanvas({ background, live = true, width = ONAIR_W, he
     });
     y += showH + showBottom;
 
-    text(labels.role.toUpperCase(), left, y, {
-      size: roleSize, weight: 600, color: labels.jingle ? '#f3d7a8' : labels.sleep ? COLD : GOLD,
-      alpha: 0.9, spacing: 2.4 * u, maxW,
-    });
-    y += roleH + roleBottom;
+    if (hasRole) {
+      text(labels.role.toUpperCase(), left, y, {
+        size: roleSize, weight: 600, color: labels.sleep ? COLD : GOLD,
+        alpha: 0.9, spacing: 2.4 * u, maxW,
+      });
+      y += roleH + roleBottom;
+    }
 
-    titleLines.forEach((line, i) => text(line, left, y + i * titleLH, { size: titleSize, weight: 500, maxW }));
-    y += titleH;
+    if (hasTitle) {
+      titleLines.forEach((line, i) => text(line, left, y + i * titleLH, { size: titleSize, weight: 500, maxW }));
+      y += titleH;
+    }
 
     if (hasArtist) {
       y += artistTop;

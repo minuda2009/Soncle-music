@@ -4533,7 +4533,7 @@ async function startBroadcast(it) {
   // show structure: a jingle named "…outro / sign off / goodnight…" closes the songs, before the sleep section
   const outro = jingles.find((j) => VC_OUTRO.test(j.title || ''));
   const spots = jingles.filter((j) => j !== outro);
-  const plan = planShow(songs, vcFeat, spots, { minGap: S().vcMinGap ?? 3, maxGap: S().vcMaxGap ?? 7, arrange, pinEnds: false, seam: vcFeelSeam });
+  const plan = planShow(songs, vcFeat, spots, { minGap: S().vcMinGap ?? 3, maxGap: S().vcMaxGap ?? 7, arrange, pinEnds: false, seam: vcFeelSeam, soothe: true });
   const tail = sleepTail(sleep, sleepMin * 60, { seed: Date.now() });
   P.queue = [...plan.map((p) => ({ ...withQid(p.track), vcJingle: p.jingle })), ...(outro ? [{ ...withQid(outro), vcJingle: true, vcOutro: true }] : []), ...tail.map((t) => ({ ...withQid(t), vcSleep: true }))];
   P.flow = null; P.original = null; P.shuffle = false; P.radioSeed = null; P.repeat = 'off'; P.vcQueue = true;
@@ -4653,7 +4653,7 @@ function vcReplan() {
   for (let i = fixed.length - 1; i >= 0; i--) { if (fixed[i].vcJingle) break; if (!anchor) anchor = fixed[i]; else since++; }
   if (!anchor) anchor = rest.shift();   // the last fixed item is a jingle: the next song leads
   else if (!rest.length) return;
-  const plan = planShow([anchor, ...rest], vcFeat, A.jingles, { minGap: S().vcMinGap ?? 3, maxGap: S().vcMaxGap ?? 7, noOpener: true, since, arrange: A.arrange, pinEnds: 'first', seam: vcFeelSeam }).slice(fixed.includes(anchor) ? 1 : 0);
+  const plan = planShow([anchor, ...rest], vcFeat, A.jingles, { minGap: S().vcMinGap ?? 3, maxGap: S().vcMaxGap ?? 7, noOpener: true, since, arrange: A.arrange, pinEnds: 'first', seam: vcFeelSeam, soothe: true }).slice(fixed.includes(anchor) ? 1 : 0);
   P.queue.splice(keep, P.queue.length - keep, ...plan.map((p) => ({ ...withQid(p.track), vcJingle: p.jingle })), ...tailSleep);
   queueChanged();
 }
@@ -4824,6 +4824,14 @@ async function vcRecordToggle(mode = 'video') {
   const sh = VC.show; if (!sh) return;
   if (sh.rec) return vcSaveRecording();
   try {
+    // One click records the whole show: restart the queue and the show clock from the top first.
+    if (P.queue.length) {
+      sh.clock.start();
+      sh.log = [];
+      sh.recAt = 0;
+      sh.ending = false; sh.doneAt = 0; sh.warned = false; sh.ticks = 0;
+      await playAt(0, { startAt: 0 });
+    }
     const audio = engine.outputStream();
     if (!audio) throw new Error('Start playing first');
     let stream = audio;
@@ -4847,8 +4855,8 @@ async function vcRecordToggle(mode = 'video') {
     const fmt = sh.rec.ext === 'mp4'
       ? (mode === 'video' ? 'Hybrid MP4 (1080p)' : 'Hybrid MP4 audio')
       : `${sh.rec.ext.toUpperCase()}${mode === 'video' ? ' (MP4 video is not supported here)' : ''}`;
-    const what = mode === 'video' ? 'Recording the on-air screen and the final mix' : 'Recording the final mix';
-    toast(`${what} as ${fmt}. Keep Soncle's volume at 100%.${where}`);
+    const what = mode === 'video' ? 'Recording the show from the start — on-air screen and final mix' : 'Recording the show from the start — final mix';
+    toast(`${what} as ${fmt}. It stops by itself when the show ends. Keep Soncle's volume at 100%.${where}`);
   } catch (e) {
     sh.rec = null;
     sh.recOnAir?.destroy(); sh.recOnAir = null;

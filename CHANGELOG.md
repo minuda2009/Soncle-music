@@ -6,6 +6,15 @@
   video with the final mix into one Hybrid MP4 (H.264/AAC where the browser supports it; otherwise
   the browser's MP4 codec, with WebM as the last resort). Right-click Record for an audio-only file;
   no separate audio file is made unless you ask for it.
+- **Record is now one click for the whole show.** Clicking Record restarts the show at the top,
+  resets the show clock and chapter log, and starts recording; it finalizes by itself when the last
+  item ends. No Stop click is needed.
+- **Jingles leave the current-playing slot empty.** During a station ident the on-air card shows only
+  `VIBES OF CEYLON` and the next item, not the jingle title.
+- **Smoother, calmer ordering.** The VC arranger now opens and closes on the calmest fit for the
+  energy arc, tries both a Flow order and an energy-sorted order and keeps the smoother result,
+  penalises late rises and energy spikes, tightens the tempo band, and gives YouTube relevance much
+  less pull. The result is a gentle climb to the peak and a calm settle, with smaller steps.
 - **The broadcast bar says what is on.** A `VC Warm` tag opens the equalizer, a chevron opens the
   recording options, and the start/save messages say whether you recorded video or audio and which
   format. The on-air card says `REHEARSAL` while planning and `LIVE` for a real show.
