@@ -309,7 +309,7 @@ Its own section markers give the split. Logic goes into view models and services
 | `src/spotify.mjs` (M09b) | ported (`uno-migration`) | — |
 | `src/main.mjs` lyrics + `parseLrc` (M09d) | ported (`uno-migration`) | — |
 | `src/legacy.mjs` carry-over + backups (M09e) | ported (`uno-migration`) | — |
-| `renderer/engine.js` offline + app.js policy (M10) | ported (`uno-migration`) | — |
+| `renderer/engine.js` offline + app.js policy (M10) | ported (`uno-migration`) | VC Broadcast adds an `air` highshelf per deck and a `soothe` crossfade style (smooth curve, slower bass swap, top-end shelf); the Windows preview still runs the JS engine, so `Soncle.Audio`'s `Deck`/`Transitions` do not have them yet. Port when the native player takes over VC queues. |
 | `renderer/app.js` player section (M11) | ported (`uno-migration`) | — |
 | `src/preload.cjs` → contracts (M02) | ported (`uno-migration`) | — |
 | `src/yt.mjs` parse side (M06) | ported (`uno-migration`) | — |
