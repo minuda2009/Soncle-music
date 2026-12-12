@@ -4628,6 +4628,8 @@ function vcAskArrange(pool, sleep) {
       h('label', { class: 'd-field', style: 'display:flex;gap:10px;align-items:center;justify-content:space-between;margin:10px 0' }, 'Songs (minutes) — a longer playlist is cut to this, dropping repeats, live takes and the liveliest songs first ', songsIn),
       h('label', { class: 'd-field', style: 'display:flex;gap:10px;align-items:center;margin:10px 0' }, planIn, 'Plan first: rehearse it, change the order while you listen (saved as you go), then go live from the saved plan'),
       h('label', { class: 'd-field', style: 'display:flex;gap:10px;align-items:center;justify-content:space-between;margin:10px 0' }, sleep.length ? `Sleep section after the songs (minutes) — from your "Sleep" playlist (${sleep.length} tracks) ` : 'Sleep section: make a local playlist with "Sleep" in its name to add one ', sleepIn),
+      h('p', { class: 'muted', style: { margin: '10px 0 0', fontSize: '12px' } },
+        'The show uses the VC Warm EQ. Record captures the on-air card and the final mix as a Hybrid MP4; right-click Record for audio only.'),
       h('div', { class: 'd-actions' },
         h('button', { class: 'text-btn', onclick: () => done(null) }, 'Cancel'),
         h('button', { class: 'text-btn', onclick: () => done(false) }, 'Keep my order'),
@@ -4692,10 +4694,12 @@ function vcShowStart() {
   clock.start();
   const time = h('span', { class: 'vc-time' }, '0:00');
   const recBtn = h('button', { class: 'text-btn', title: 'Record the on-air screen and the final mix (right-click for audio only)', onclick: () => vcRecordToggle('video'), oncontextmenu: (e) => vcRecordMenu(e) }, 'Record');
+  const recMenuBtn = h('button', { class: 'text-btn vc-more', title: 'Recording options: video + audio, or audio only', onclick: (e) => vcRecordMenu(e) }, icon('down'));
+  const warmTag = h('button', { class: 'vc-tag warm', title: 'VC Warm EQ is on for this show. Click to open the equalizer.', onclick: () => go('equalizer') }, icon('equalizer'), 'VC Warm');
   const rehearse = !!VC.active?.rehearse;
   const bar = rehearse
     ? h('div', { class: 'vc-bar rehearse' },
-      h('span', { class: 'vc-tag' }, 'Planning'), time,
+      h('span', { class: 'vc-tag' }, 'Planning'), warmTag, time,
       h('button', { class: 'text-btn', title: 'The whole show as a list: drag or ↑ ↓ to change the order', onclick: () => go('vcplan', { id: VC.active?.planId }) }, 'Edit order'),
       h('button', { class: 'text-btn', title: 'Jump to just before the blend into the next song', onclick: () => vcHearSeam() }, 'Hear transition'),
       h('button', { class: 'text-btn', onclick: () => vcOnAir() }, 'On-air screen'),
@@ -4703,12 +4707,13 @@ function vcShowStart() {
       h('button', { class: 'text-btn', onclick: () => vcGoLive() }, 'Go live'),
       h('button', { class: 'text-btn', onclick: () => { vcSavePlan(true); if (!engine.paused) togglePlay(); vcShowEnd(false); toast('Plan saved. Continue any time from its menu in Playlists.'); } }, 'Done for now'))
     : h('div', { class: 'vc-bar' },
-      h('span', { class: 'vc-tag live' }, 'Live'),
+      h('span', { class: 'vc-tag live' }, 'Live'), warmTag,
       h('span', { class: 'rec-dot', hidden: true }), time,
       h('button', { class: 'text-btn', onclick: () => vcOnAir() }, 'On-air screen'),
       h('button', { class: 'text-btn', onclick: () => vcChangeBackground() }, 'Background'),
-      recBtn,
+      recBtn, recMenuBtn,
       h('button', { class: 'text-btn', onclick: () => vcChapters(true) }, 'Chapters'),
+      h('span', { class: 'vc-sep' }),
       h('button', { class: 'text-btn', onclick: async () => { if (await confirmDialog('End the show?', 'This stops the broadcast and unlocks playback. A recording in progress is saved.', 'End show')) vcShowEnd(true); } }, 'End show'));
   document.body.append(bar);
   api.showActive?.(true).catch(() => {});
@@ -4801,7 +4806,7 @@ async function vcOnAir() {
   let bg = await vcBgUrl();
   if (bg === null && VC.bgAsked !== true) { VC.bgAsked = true; bg = await vcPickBackground(); }
   if (VC.show !== sh || sh.onair) return;
-  sh.onair = createOnAir(h, { background: bg || vcCover(), onPick: () => vcChangeBackground(), onClose: () => { if (VC.show === sh) sh.onair = null; } });
+  sh.onair = createOnAir(h, { background: bg || vcCover(), live: !VC.active?.rehearse, onPick: () => vcChangeBackground(), onClose: () => { if (VC.show === sh) sh.onair = null; } });
   sh.onair.update(P.current, P.queue[P.idx + 1]);
   sh.onair.progress(engine.currentTime || 0, engine.duration || 0);
   toast('On-air screen: capture this window in OBS. Right-click to change the background, Esc to leave.');
@@ -4824,7 +4829,7 @@ async function vcRecordToggle(mode = 'video') {
     let stream = audio;
     if (mode === 'video') {
       const bg = await vcBgUrl();
-      sh.recOnAir = createOnAirCanvas({ background: bg || vcCover() });
+      sh.recOnAir = createOnAirCanvas({ background: bg || vcCover(), live: !VC.active?.rehearse });
       sh.recOnAir.update(P.current, P.queue[P.idx + 1]);
       sh.recOnAir.progress(engine.currentTime || 0, engine.duration || 0);
       sh.recOnAir.start();
@@ -4839,8 +4844,11 @@ async function vcRecordToggle(mode = 'video') {
     sh.recBtn.textContent = 'Stop recording';
     sh.bar.querySelector('.rec-dot').hidden = false;
     const where = api.recOpen && !api.mobile ? ' It writes to Videos\\Soncle Broadcasts as it records.' : '';
-    const what = mode === 'video' ? 'Recording the on-air screen and the final mix' : 'Recording the final mix (audio only)';
-    toast(`${what}. Keep Soncle's volume at 100%.${where}`);
+    const fmt = sh.rec.ext === 'mp4'
+      ? (mode === 'video' ? 'Hybrid MP4 (1080p)' : 'Hybrid MP4 audio')
+      : `${sh.rec.ext.toUpperCase()}${mode === 'video' ? ' (MP4 video is not supported here)' : ''}`;
+    const what = mode === 'video' ? 'Recording the on-air screen and the final mix' : 'Recording the final mix';
+    toast(`${what} as ${fmt}. Keep Soncle's volume at 100%.${where}`);
   } catch (e) {
     sh.rec = null;
     sh.recOnAir?.destroy(); sh.recOnAir = null;
@@ -4876,17 +4884,19 @@ async function vcSaveRecording(sh = VC.show) {
   let log = sh.log.slice(from).map((e) => ({ ...e, at: Math.max(0, e.at - off) }));
   if (off > 1 && log[0]?.kind === 'jingle') log = log.slice(1);   // "Intro" only for a recording from the top
   const name = vcFileName(rec.ext, sh.recTitle);
+  const kind = sh.recMode === 'video' ? 'video' : 'audio';
+  const fmt = rec.ext === 'mp4' ? 'Hybrid MP4' : rec.ext.toUpperCase();
   try {
     const res = await rec.stop({ chapters: chapterList(log).map((c) => ({ at: c.at, title: c.text })) });
     const txt = formatChapters(log);
     if (res.error) toast(`The recording stopped early (${res.error.message}). What was recorded is kept${res.path ? ' in ' + res.path : ''}.`);
     if (res.path) {
       await api.recText?.(name.replace(/\.\w+$/, ' chapters.txt'), txt);
-      if (!res.error) toast(`Saved to ${res.path} (${(res.size / 1048576).toFixed(0)} MB) with its chapters`, api.recReveal ? { label: 'Show', fn: () => api.recReveal(res.path) } : undefined);
+      if (!res.error) toast(`Saved ${kind} (${fmt}) to ${res.path} (${(res.size / 1048576).toFixed(0)} MB) with its chapters`, api.recReveal ? { label: 'Show', fn: () => api.recReveal(res.path) } : undefined);
     } else {
       saveBlob(res.blob, name);
       saveBlob(new Blob([txt], { type: 'text/plain' }), name.replace(/\.\w+$/, ' chapters.txt'));
-      toast(`Saved ${name} (${(res.size / 1048576).toFixed(0)} MB) and its chapters`);
+      toast(`Saved ${kind} (${fmt}) as ${name} (${(res.size / 1048576).toFixed(0)} MB) and its chapters`);
     }
   } catch (e) { toast('The recording could not be finished: ' + e.message); }
   finally { sh.recOnAir?.destroy(); sh.recOnAir = null; }
